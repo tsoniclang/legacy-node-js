@@ -121,8 +121,10 @@ async function check(name, folder, endpoint) {
     }
     const { ok, code, output, errors, command } = await runClient(folder, provider);
     if (!ok) return output + errors + "exit " + code;
-    if (csharp && (unsupported.has(name) || name === "tls/lists.ts")) {
-        const expected = name === "tls/lists.ts" ? "ERR_SSL_NO_CIPHER_MATCH:" :
+    const macTls13 = process.platform === "darwin" && name === "tls/negotiation.ts";
+    if (csharp && (unsupported.has(name) || name === "tls/lists.ts" || macTls13)) {
+        const expected = macTls13 ? "ERR_TLS_INVALID_PROTOCOL_VERSION: TLS 1.3 is unavailable with this macOS TLS provider" :
+            name === "tls/lists.ts" ? "ERR_SSL_NO_CIPHER_MATCH:" :
             "ERR_TLS_UNSUPPORTED_OPTION: " + unsupported.get(name) + " is unavailable with SslStream";
         return code === 1 && errors.includes(expected) ? null :
             "Expected exit 1 with " + expected + ", received " + code + "\n" + errors;

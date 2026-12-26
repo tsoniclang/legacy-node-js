@@ -345,7 +345,8 @@ installed clients. They supply no credit for a public declaration.
 - `test/platform/fs.ts` checks on Linux that a file opened before or after
   its caller throws leaves no descriptor behind.
 - `test/platform/process.mjs` checks standard stream events, process
-  diagnostics, unavailable worker operations and message delivery errors.
+  diagnostics, unavailable worker operations, message delivery errors
+  and the extent of cloned worker, port and broadcast bytes.
 
 The Linux runner uses `script` and `stty` for a second run of `tty/standard.ts` with all three
 descriptors attached to one 80 by 24 terminal. It checks the exact cursor

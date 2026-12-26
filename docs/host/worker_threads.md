@@ -105,7 +105,11 @@ programs exercise each field, explicit waits and worker communication.
 The reader omits WorkerOptions and describes untyped messages. The native file passes
 typed options to Worker, reads the three stream handles at construction and returns
 the effective resource limits by value. Node clones the borrowed message or worker
-data while the call is active. Tsonic passes through text and byte lists directly.
+data while the call is active. Node clones the entire underlying buffer.
+Before starting a worker or posting to a worker, port or broadcast channel,
+copy a partial byte view into an array of exactly its visible length.
+This excludes storage from a pool or spare list capacity. Pass through
+text and byte arrays that already cover their buffer.
 The event callback owns its message and its list of transferred endpoints. Each
 additional owner receives separate bytes. A private symbol on the native endpoint identifies its one handle.
 Every alias reads the same close and transfer state. A single native close

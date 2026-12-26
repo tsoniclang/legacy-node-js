@@ -198,7 +198,10 @@ checks a burst of 1,000 messages, a worker that leaves its input unread
 and sending just after peer close. The client also answers each of 100
 ordered messages from an exiting worker and a closed channel peer.
 A post before listener registration must preserve queued input. Verify
-the full message counts at exit and at port close.
+the full message counts at exit and at port close. On transfer, preserve
+accepted messages and attached ports in order, including a partial large
+write and input queued before a listener starts. A frame in delivery
+stays with its current listener.
 
 A broadcast reaches only channels in the same process. Mojo runs each
 worker in a separate process. Use a port for portable worker delivery.
@@ -223,6 +226,7 @@ owned input.
 - `contract/cases/worker_threads/isolation.out`, `contract/cases/worker_threads/isolation.ts`
 - `contract/cases/worker_threads/limits.out`, `contract/cases/worker_threads/limits.ts`
 - `contract/cases/worker_threads/live.out`, `contract/cases/worker_threads/live.ts`
+- `contract/cases/worker_threads/transfer-buffer.out`, `contract/cases/worker_threads/transfer-buffer.ts`
 - `contract/cases/worker_threads/transfer.out`, `contract/cases/worker_threads/transfer.ts`
 - `src/worker_threads.ts`
 - `src/worker_threads/platform.mjs`, `src/worker_threads/platform.rules.json`, `src/worker_threads/platform.ts`

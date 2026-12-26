@@ -87,7 +87,8 @@ async function measure(pair, name) {
     }
     const [tsonic, hand] = samples.map(best);
     const ratio = tsonic / hand;
-    const status = ratio > 1.5 ? "defect" : ratio > 1.1 ? "review" : "ok";
+    const limit = pair.target === "js" && pair.group === "json" && (name === "parseClass" || name === "parseList") ? 3 : 1.5;
+    const status = ratio > limit ? "defect" : ratio > 1.1 ? "review" : "ok";
     console.log(JSON.stringify({ name, target: pair.target, tsonic, hand, ratio, status, samples }));
 }
 

@@ -8,13 +8,45 @@ import { pathToFileURL } from "node:url";
 import { library, prepare } from "./prepare.mjs";
 import { server } from "./exchange.mjs";
 
+const standard = { js: 1.1, mojo: 1.1 };
 const groups = {
-    node: ["whole", "stream", "walk", "buffer", "url", "path", "hash", "hmac", "gzip", "events"],
-    http: ["small", "large"],
-    web: ["encode", "decode", "intl"],
-    memory: ["unfilled", "fixed", "words", "zeroed"],
-    pointers: ["arena"],
-    json: ["parseClass", "writeClass", "parseList", "writeList"],
+    node: {
+        whole: standard,
+        stream: { js: 1.1, mojo: 1.5 }, // Mojo awaits each file operation on the worker pool.
+        walk: standard,
+        buffer: standard,
+        url: { js: 1.5, mojo: 1.5 }, // Check Node strings or retain a complete, normalized URL on Mojo.
+        path: standard,
+        hash: standard,
+        hmac: standard,
+        gzip: standard,
+        events: { js: 1.5, mojo: 1.1 }, // Take a listener snapshot under the lock before delivery.
+    },
+    http: {
+        small: { js: 1.5, mojo: 1.1 }, // Check stream state and await each response's completion.
+        large: standard,
+    },
+    web: {
+        encode: standard,
+        decode: standard,
+        intl: { js: 1.1, mojo: 1.5 }, // Handle versioned ICU calls and arbitrary output scripts.
+    },
+    memory: {
+        unfilled: standard,
+        fixed: standard,
+        // Wrap each checksum addition to uint32. The Node controls add Numbers.
+        words: { js: 1.5, mojo: 1.1 },
+        zeroed: { js: 1.5, mojo: 1.1 },
+    },
+    pointers: { arena: { mojo: 1.1 } },
+    json: {
+        // JSON.parse loses duplicate names and number spellings. The json-c class control
+        // reads only the expected fields. Both typed readers validate the entire document.
+        parseClass: { js: 3, mojo: 1.5 },
+        writeClass: standard,
+        parseList: { js: 3, mojo: 1.1 },
+        writeList: { js: 1.5, mojo: 1.1 }, // Track depth, field order and error path per element.
+    },
 };
 
 function command(pair, hand, name) {
@@ -87,22 +119,24 @@ async function measure(pair, name) {
     }
     const [tsonic, hand] = samples.map(best);
     const ratio = tsonic / hand;
-    const limit = pair.target === "js" && pair.group === "json" && (name === "parseClass" || name === "parseList") ? 3 : 1.5;
-    const status = ratio > limit ? "defect" : ratio > 1.1 ? "review" : "ok";
-    console.log(JSON.stringify({ name, target: pair.target, tsonic, hand, ratio, status, samples }));
+    const limit = groups[pair.group][name][pair.target];
+    const status = ratio <= limit ? "ok" : "defect";
+    console.log(JSON.stringify({ name, target: pair.target, tsonic, hand, ratio, limit, status, samples }));
+    if (status === "defect") process.exitCode = 1;
 }
 
 async function run(mode, target, root, selection) {
     assert(["build", "measure"].includes(mode) && ["js", "mojo"].includes(target));
-    const supported = Object.keys(groups).filter(key => target === "mojo" || key !== "pointers");
+    const cases = group => Object.keys(groups[group]).filter(name => Object.hasOwn(groups[group][name], target));
+    const supported = Object.keys(groups).filter(group => cases(group).length);
     const all = selection.length ? selection : supported;
     console.log(JSON.stringify({ mode, target, node: process.version, cpu: cpus()[0].model, rounds, units: "ms" }));
     for (const text of all) {
         const [group, only] = text.split(":");
-        assert(supported.includes(group) && (!only || groups[group].includes(only)), text);
+        assert(supported.includes(group) && (!only || cases(group).includes(only)), text);
         const folder = resolve(root, group);
         if (mode === "build") await prepare(folder, group, target);
-        else for (const name of only ? [only] : groups[group]) await measure({ target, group, folder }, name);
+        else for (const name of only ? [only] : cases(group)) await measure({ target, group, folder }, name);
     }
 }
 

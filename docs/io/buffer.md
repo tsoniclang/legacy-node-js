@@ -52,7 +52,9 @@ Call Node Buffer.concat with that total, keeping all bytes in order.
 Inputs are borrowed only during the call. The result owns its bytes.
 This stateless operation can run on any thread. The native buffer
 module adapts the platform codecs, predicates and constants. Byte length and transcoding take the original names.
-The caller owns every returned byte array. JavaScript takes the low byte
+The caller owns every returned byte array. For encoding, transcoding
+and concatenation, the adapter transfers Node's fresh buffer directly.
+The target takes a plain byte view over that buffer. JavaScript takes the low byte
 of each UTF-16 code unit for Latin-1 and ASCII. Mojo takes the low byte
 of each Unicode scalar. For U+1F600 those sequences are [61, 0] and [0].
 Explicit UTF-16LE produces [61, 216, 0, 222] on both targets.

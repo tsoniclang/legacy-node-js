@@ -117,8 +117,8 @@ and the checksum. The common files do not name a native stream type.
 its first wait. Stream creation does both during the synchronous call.
 Only a synchronous operation may borrow the caller's dictionary. The described
 Node routines take Node-specific option objects and return buffers or streams.
-The adapter in `src/zlib/native.mjs` builds those objects and exposes independent byte
-arrays. It selects the matching synchronous, callback or stream routine after
+The adapter in `src/zlib/native.mjs` builds those objects and transfers the fresh
+synchronous or callback result directly to the target's byte view. It selects the matching synchronous, callback or stream routine after
 checking the codec name. A callback completes the promise returned by
 `compress`. The shared target converts the promise to a task. The private
 stream factory wraps the result of `createStream` in a `Transform`.

@@ -276,11 +276,11 @@ On Mojo include `pointers` to compare two growing lists that share an
 arena. Copy the arena from the package's installed client into that
 project. Each group uses one Tsonic client on its supported targets. The corresponding
 provider supplies handwritten code for that target. For every workload
-alternate the first participant, discard two warmups and measure seven
+alternate the first participant, discard two warmups and measure fifteen
 pairs on one core with no competing builds by the runner. Time the batch
 inside the process, excluding compilation, setup and the control pipe.
-Check every paired result and both exit statuses. Compare the median
-Tsonic time to the median handwritten time. Target 1.10 or below.
+Check every paired result and both exit statuses. Keep every sample. Compare the best
+Tsonic time to the best handwritten time. Target 1.10 or below.
 Record reasons through 1.50 and track any larger ratio as a defect.
 These measurements are separate from the ordinary use and signature tests.
 

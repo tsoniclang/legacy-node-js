@@ -159,6 +159,10 @@ second hash digest fails with ERR_CRYPTO_HASH_FINALIZED. A second HMAC
 digest is empty as in Node. Never copy a
 cipher or HMAC state through an operation the provider lacks.
 
+Pass `authTagLength: 16` to Node for both cipher and decipher
+construction. The host enforces the tag requirement on the shared
+decipher state for both final overloads.
+
 For authenticated decryption, provide the tag with `setAuthTag`
 before `final`. A missing or incorrect tag makes `final` fail and
 closes the decipher. Discard any data returned by `update` if

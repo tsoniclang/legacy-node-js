@@ -146,6 +146,10 @@ delivery, stream failures in tasks and byte ownership through completion.
 `pipeline.ts` closes a gunzip transform after its first output
 and checks that the pending write fails with `ERR_STREAM_PREMATURE_CLOSE`.
 
+The synchronous, task and streaming decoders ignore trailing bytes
+after a complete Brotli or Zstandard stream. Zstandard continues
+across concatenated frames and skips skippable frames.
+
 ### Files of zlib
 
 - `contract/cases/zlib/modes.out`, `contract/cases/zlib/modes.ts`
@@ -154,6 +158,7 @@ and checks that the pending write fails with `ERR_STREAM_PREMATURE_CLOSE`.
 - `contract/cases/zlib/dictionary.out`, `contract/cases/zlib/dictionary.ts`
 - `contract/cases/zlib/parameters.out`, `contract/cases/zlib/parameters.ts`
 - `contract/cases/zlib/pipeline.out`, `contract/cases/zlib/pipeline.ts`
+- `contract/cases/zlib/trailing.out`, `contract/cases/zlib/trailing.ts`
 - `contract/cases/zlib/tasks.out`, `contract/cases/zlib/tasks.ts`
 - `src/zlib.ts`, `src/zlib/options.ts`
 - `src/zlib/native.ts`, `src/zlib/native.mjs`, `src/zlib/native.rules.json`

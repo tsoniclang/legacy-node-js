@@ -1,5 +1,5 @@
 import { execFile, spawn, SpawnOptions, spawnSync, ExecFileOptions, SpawnSyncOptions } from "node:child_process";
-import { onUncaughtException, stdout } from "node:process";
+import { cwd, onUncaughtException, stdout } from "node:process";
 import { EventEmitter, once } from "node:events";
 import { writeFileSync } from "node:fs";
 
@@ -79,7 +79,7 @@ export async function main(): Task<void> {
     fullPipes();
     let limited = new SpawnOptions();
     limited.timeout = 150;
-    const writer = spawn("/usr/bin/dd", ["if=/dev/zero", "bs=4096", "count=256", "status=none"], limited);
+    const writer = spawn("dd", ["if=/dev/zero", "bs=4096", "count=256"], limited);
     const stopped = await writer.wait();
     if (!writer.killed() || (stopped.signal ?? "") !== "SIGTERM") {
         throw new Error("blocked writer timeout: " + (stopped.signal ?? "no signal"));
@@ -88,12 +88,13 @@ export async function main(): Task<void> {
     if (direct.stdout !== "a b;*") throw new Error("argument boundaries");
     let settings = new ExecFileOptions();
     let entries = new Map<string, string>();
-    entries.set("PATH", "/usr/bin");
+    entries.set("PATH", "/usr/bin:/bin");
     entries.set("CHECK", "value");
     settings.env = move(entries);
-    settings.cwd = "/tmp";
+    const directory = cwd() + "/src";
+    settings.cwd = directory;
     const answer = await execFile("sh", ["-c", "printf '%s/%s' \"$PWD\" \"$CHECK\""], settings);
-    if (answer.stdout !== "/tmp/value") throw new Error("PATH or cwd");
+    if (answer.stdout !== directory + "/value") throw new Error("PATH or cwd");
     settings.maxBuffer = 3;
     try {
         await execFile("/bin/sh", ["-c", "printf failure >&2"], settings);

@@ -28,13 +28,13 @@ function synchronous(): void {
     const options = new ExecFileSyncOptions();
     text(execSync("printf a"), "a");
     text(execSync("printf b", options), "b");
-    text(execFileSync("/bin/true"), "");
-    text(execFileSync("/bin/true", options), "");
+    text(execFileSync("/usr/bin/true"), "");
+    text(execFileSync("/usr/bin/true", options), "");
     text(execFileSync("/bin/echo", ["a"]), "a\n");
-    bytes(execFileSyncBytes("/bin/true"), 0);
-    bytes(execFileSyncBytes("/bin/true", options), 0);
+    bytes(execFileSyncBytes("/usr/bin/true"), 0);
+    bytes(execFileSyncBytes("/usr/bin/true", options), 0);
     bytes(execFileSyncBytes("/bin/echo", ["a"], options), 2);
-    const child = spawnSync("/bin/true", new SpawnSyncOptions());
+    const child = spawnSync("/usr/bin/true", new SpawnSyncOptions());
     if ((child.status ?? -1) !== 0 || child.signal !== null) throw new Error("spawn status");
 }
 
@@ -77,8 +77,8 @@ export async function main(): Task<void> {
     const options = new ExecFileOptions();
     text(await exec("printf a"), "a");
     text(await exec("printf b", options), "b");
-    text(await execFile("/bin/true", options), "");
-    bytes(await execFileBytes("/bin/true", options), 0);
+    text(await execFile("/usr/bin/true", options), "");
+    bytes(await execFileBytes("/usr/bin/true", options), 0);
     bytes(await execFileBytes("/bin/echo", ["a"], options), 2);
     await lifecycle();
 }

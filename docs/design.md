@@ -296,6 +296,15 @@ reply over loopback, checking response codes and all bytes. Both servers
 keep the connection alive. The runner also measures the globals and JSON
 clients against their own providers.
 
+The JavaScript `events`, `url`, `small` and `large` comparisons have a
+limit of 1.50. The event emitter retains a snapshot under its lock and
+unlocks before calling listeners. Changes during delivery affect the
+next emission. Both URL clients use the native parser. The Tsonic
+boundary checks the strings returned by the host for unpaired surrogates.
+For both HTTP payload sizes the Tsonic server checks the outgoing
+stream state and awaits completion, including failure, close and abort.
+The handwritten Node server gives the bytes to `end` and returns.
+
 ### Contract checks
 
 1. **Cases.** A case is a program that prints, with its expected output beside it. Module test lists are required scenarios. The executable programs are under `contract/cases`.

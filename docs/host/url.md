@@ -144,6 +144,7 @@ options for IPv6, invalid bases, a fragment without a path, JSON text and import
 
 ### Files of url
 
+- `contract/cases/url/boundaries.out`, `contract/cases/url/boundaries.ts`
 - `contract/cases/url/file.out`, `contract/cases/url/file.ts`
 - `contract/cases/url/legacy.out`, `contract/cases/url/legacy.ts`
 - `contract/cases/url/params.out`, `contract/cases/url/params.ts`

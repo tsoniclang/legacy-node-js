@@ -32,13 +32,7 @@ async function child(): Task<void> {
     onMessage.close();
 }
 
-export async function main(): Task<void> {
-    if (!isMainThread()) {
-        await child();
-        return;
-    }
-    if (parentPort() !== null || threadId() !== 0 || workerData() !== null) throw new Error("main");
-    const before = env("TSONIC_THREAD_TEST");
+function echoOptions(): WorkerOptions {
     let options = new WorkerOptions();
     let vars = new Map<string, string>();
     vars.set("TSONIC_THREAD_TEST", "yes");
@@ -47,7 +41,17 @@ export async function main(): Task<void> {
     options.argv = ["roundtrip"];
     let initial: uint8[] = [13, 255];
     options.workerData = move(initial);
-    const worker = new Worker(argv()[1], options);
+    return move(options);
+}
+
+export async function main(): Task<void> {
+    if (!isMainThread()) {
+        await child();
+        return;
+    }
+    if (parentPort() !== null || threadId() !== 0 || workerData() !== null) throw new Error("main");
+    const before = env("TSONIC_THREAD_TEST");
+    const worker = new Worker(argv()[1], echoOptions());
     const channel = new MessageChannel();
     const signal = new Shared<EventEmitter<string>>(new EventEmitter<string>());
     const link = signal.weak();

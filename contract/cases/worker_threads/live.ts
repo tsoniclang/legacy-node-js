@@ -1,5 +1,5 @@
 import { Worker, WorkerOptions, MessageChannel, MessagePort, isMainThread, parentPort, threadId, workerData } from "node:worker_threads";
-import { stdout, argv, env } from "node:process";
+import { stdout, argv, env, environment } from "node:process";
 import { EventEmitter, once } from "node:events";
 
 async function child(): Task<void> {
@@ -7,6 +7,8 @@ async function child(): Task<void> {
     const args = argv();
     const label = env("TSONIC_THREAD_TEST");
     if (label === null || label !== "yes") throw new Error("worker env");
+    environment().set("TSONIC_THREAD_TEST", "worker");
+    if ((env("TSONIC_THREAD_TEST") ?? "") !== "worker") throw new Error("worker env mutation");
     if (args[args.count - 1] !== "roundtrip") throw new Error("argv");
     const data = workerData();
     if (!is<uint8[]>(data) || data.count !== 2 || data[0] !== 13 || data[1] !== 255) {
@@ -36,6 +38,7 @@ export async function main(): Task<void> {
         return;
     }
     if (parentPort() !== null || threadId() !== 0 || workerData() !== null) throw new Error("main");
+    const before = env("TSONIC_THREAD_TEST");
     let options = new WorkerOptions();
     let vars = new Map<string, string>();
     vars.set("TSONIC_THREAD_TEST", "yes");
@@ -73,6 +76,8 @@ export async function main(): Task<void> {
     if (!channel.port1.isClosed()) throw new Error("sender open");
     const result = await move(waiting);
     if (result !== "returned") throw new Error(result);
+    const after = env("TSONIC_THREAD_TEST");
+    if (before === null ? after !== null : after === null || after !== before) throw new Error("worker changed parent env");
     stdout().write("port returned\n");
     failed.close();
     response.close();

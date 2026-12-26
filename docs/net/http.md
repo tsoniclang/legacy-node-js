@@ -219,7 +219,7 @@ non-null options to the platform agent for validation. Destroy releases idle and
 sockets. A request using the global agent borrows the shared pool. STATUS_CODES
 returns an independent map and METHODS returns an independent array of
 uppercase method names. All timeout and delay fields and arguments in this
-module are milliseconds. Test a reused connection, explicit destroy, a
+module are milliseconds. Test a reused connection, eventual peer closure after dropping an idle agent, explicit destroy, a
 queued request at the socket limit and mutation of the returned status map
 and method array.
 
@@ -455,6 +455,7 @@ original handle. Both refer to the same pool.
 - `contract/cases/http/callbacks.out`, `contract/cases/http/callbacks.ts`
 - `contract/cases/http/client.out`, `contract/cases/http/client.ts`
 - `contract/cases/http/failure.out`, `contract/cases/http/failure.ts`
+- `contract/cases/http/dropped-agent.out`, `contract/cases/http/dropped-agent.ts`
 - `contract/cases/http/get.out`, `contract/cases/http/get.ts`
 - `contract/cases/http/header-values.out`, `contract/cases/http/header-values.ts`
 - `contract/cases/http/options.out`, `contract/cases/http/options.ts`

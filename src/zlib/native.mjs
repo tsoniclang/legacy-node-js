@@ -91,10 +91,9 @@ function buildOptions(method, options, hasDictionary, dictionary) {
 export async function compress(method, data, options, hasDictionary, dictionary) {
     try {
         const native = buildOptions(method, options, hasDictionary, dictionary);
-        const result = await new Promise((resolve, reject) => {
+        return await new Promise((resolve, reject) => {
             zlib[method](data, native, (error, value) => error ? reject(error) : resolve(value));
         });
-        return new Uint8Array(result);
     } catch (error) {
         throw coded(error);
     }
@@ -103,7 +102,7 @@ export async function compress(method, data, options, hasDictionary, dictionary)
 export function compressSync(method, data, options, hasDictionary, dictionary) {
     try {
         const native = buildOptions(method, options, hasDictionary, dictionary);
-        return new Uint8Array(zlib[method + "Sync"](data, native));
+        return zlib[method + "Sync"](data, native);
     } catch (error) {
         throw coded(error);
     }

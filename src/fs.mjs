@@ -1,6 +1,7 @@
 import { coded } from "./events/transport.mjs";
 import { statRecord, entryRecord } from "./fs/from-node.mjs";
 import {
+    appendFileSync,
     chmodSync,
     cpSync,
     globSync,
@@ -11,8 +12,13 @@ import {
     readdirSync,
     statfsSync,
     statSync,
-    utimesSync
+    utimesSync,
+    writeFileSync
 } from "fs";
+
+export function readBytesNative(path) { return readFileSync(path); }
+export function writeBytesNative(path, data) { return writeFileSync(path, data); }
+export function appendBytesNative(path, data) { return appendFileSync(path, data); }
 
 export function readTextNative(path, encoding) {
     try { return readFileSync(path, encoding); }

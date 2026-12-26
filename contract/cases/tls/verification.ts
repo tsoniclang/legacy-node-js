@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 function renew(server: Server, key: string, cert: string): void {
     let keys = server.getTicketKeys();
     keys[0] = keys[0] === 0 ? uint8(1) : uint8(0);
+    const original = server.getTicketKeys();
+    if (original[0] === keys[0]) throw new Error("returned ticket keys share server storage");
     let replacement = new ServerOptions(key, cert);
     replacement.ticketKeys = [...keys];
     server.setSecureContext(replacement);

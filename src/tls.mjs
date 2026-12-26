@@ -79,7 +79,7 @@ export function setTicketKeysNode(server, keys) {
 }
 
 export function getTicketKeysNode(server) {
-    return new Uint8Array(server.getTicketKeys());
+    return server.getTicketKeys();
 }
 
 export function peerCertificate(socket) {

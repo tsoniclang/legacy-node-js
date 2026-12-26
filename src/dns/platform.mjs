@@ -203,7 +203,7 @@ function tlsaFields(record) {
         certUsage: record.certUsage,
         selector: record.selector,
         match: record.match,
-        data: new Uint8Array(record.data).slice()
+        data: new Uint8Array(record.data)
     };
 }
 

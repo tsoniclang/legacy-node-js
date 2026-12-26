@@ -11,7 +11,6 @@ import {
     lstat as nodeLstat,
     mkdir as nodeMkdir,
     mkdtemp as nodeMkdtemp,
-    readFile as nodeReadFile,
     readdir as nodeReaddir,
     readlink as nodeReadlink,
     rename as nodeRename,
@@ -53,6 +52,9 @@ declare function readdirNamesNative(path: string, recursive: boolean): Task<stri
 declare function readdirEntriesNative(path: string, recursive: boolean): Task<EntryRecord[]>;
 declare function statfsNative(path: string): Task<StatFsRecord>;
 declare function lstatNative(path: string, throwIfNoEntry: boolean): Task<StatRecord | null>;
+declare function readBytesNative(path: string): Task<uint8[]>;
+declare function writeBytesNative(path: string, data: owned<uint8[]>): Task<void>;
+declare function appendBytesNative(path: string, data: owned<uint8[]>): Task<void>;
 declare function readTextNative(path: string, encoding: string): Task<string>;
 declare function chmodNative(path: string, mode: uint32): Task<void>;
 declare function utimesNative(
@@ -78,7 +80,7 @@ export async function appendFile(path: string, data: string): Task<void> {
 }
 
 export async function appendFile(path: string, data: owned<uint8[]>): Task<void> {
-    await nodeAppendFile(path, move(data));
+    await appendBytesNative(path, move(data));
 }
 
 export async function chmod(path: string, mode: uint32): Task<void> {
@@ -174,7 +176,7 @@ export function opendir(path: string): AsyncSequence<Dirent> {
 }
 
 export async function readFile(path: string): Task<uint8[]> {
-    const data = await nodeReadFile(path);
+    const data = await readBytesNative(path);
     return move(data);
 }
 
@@ -286,7 +288,7 @@ export async function writeFile(path: string, data: string): Task<void> {
 }
 
 export async function writeFile(path: string, data: owned<uint8[]>): Task<void> {
-    await nodeWriteFile(path, move(data));
+    await writeBytesNative(path, move(data));
 }
 
 async function* opendirSequence(path: owned<string>): AsyncSequence<Dirent> {

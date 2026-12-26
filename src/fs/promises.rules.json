@@ -1,4 +1,7 @@
 {
+    "readBytesNative": {"fails": true, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}]},
+    "writeBytesNative": {"fails": true, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}, {"keeps": true}]},
+    "appendBytesNative": {"fails": true, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}, {"keeps": true}]},
     "readTextNative": {"fails": true, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}, {}]},
     "mkdirNative": {"fails": true, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}, {}]},
     "readdirNamesNative": {"fails": true, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}, {}]},

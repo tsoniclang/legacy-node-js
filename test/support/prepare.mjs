@@ -62,15 +62,26 @@ def main() raises:
 
 const links = {
     memory: [], pointers: [],
-    node: ["crypto.so.3", "z.so.1", "curl.so.4"],
-    web: ["icui18n.so.78"], json: ["json-c.so.5"], http: ["event_extra-2.1.so.7", "event_core-2.1.so.7"],
+    node: [["crypto", 3], ["z", 1], ["curl", 4]],
+    web: [["icui18n", 78]], json: [["json-c", 5]], http: [["event_extra-2.1", 7], ["event_core-2.1", 7]],
 };
+
+function nativeLinks(group) {
+    if (!links[group].length) return [];
+    const mac = process.platform === "darwin";
+    if (mac) assert.ok(process.env.CONDA_PREFIX, "Run the Mojo controls in the Pixi environment");
+    const folder = mac ? join(process.env.CONDA_PREFIX, "lib") : "/usr/lib/x86_64-linux-gnu";
+    const libraries = links[group].map(([name, major]) =>
+        join(folder, mac ? `lib${name}.${major}.dylib` : `lib${name}.so.${major}`));
+    if (mac) libraries.unshift("-rpath", folder);
+    return libraries.flatMap(value => ["-Xlinker", value]);
+}
 
 function handwritten(folder, group) {
     const source = join(library(group, "mojo"), "test/cost");
     const text = readFileSync(join(source, group + ".mojo"), "utf8");
     writeFileSync(join(folder, "hand.mojo"), text + (group === "http" ? "" : runner));
-    const libraries = links[group].flatMap(lib => ["-Xlinker", "/usr/lib/x86_64-linux-gnu/lib" + lib]);
+    const libraries = nativeLinks(group);
     execFileSync(process.env.TSONIC_MOJO, ["build", "-O3", "-I", source, ...libraries, "hand.mojo", "-o", "hand"],
         { cwd: folder, stdio: "inherit" });
 }

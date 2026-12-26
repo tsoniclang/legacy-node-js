@@ -262,6 +262,11 @@ Use `mojo` and a new directory for the native build. The runner expects
 sibling provider and libs checkouts. Use `TSONIC_JS` for the JS compiler,
 and `TSONIC_MOJO_COMMAND`, `TSONIC_DRIVER` and `TSONIC_MOJO` for the
 Mojo host, installed client support and native compiler respectively.
+The handwritten Mojo controls link the system libraries on Linux
+x86-64. On macOS arm64, run inside the Pixi environment containing
+OpenSSL 3, zlib, libcurl, ICU 78, json-c and libevent 2.1. The runner
+uses its `CONDA_PREFIX/lib` for linking and the runtime search path.
+The control libraries remain test dependencies.
 
 Use the same runner with `memory` for a fill followed by a checksum.
 For ordinary 32-bit lists compare requesting space with filling it once

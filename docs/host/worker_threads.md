@@ -202,6 +202,7 @@ the full message counts at exit and at port close. On transfer, preserve
 accepted messages and attached ports in order, including a partial large
 write and input queued before a listener starts. A frame in delivery
 stays with its current listener.
+On macOS a sender that needs a port delivered before it exits must wait for an answer, since the system can drop a port still in transit at process exit.
 
 A broadcast reaches only channels in the same process. Mojo runs each
 worker in a separate process. Use a port for portable worker delivery.

@@ -1,4 +1,4 @@
-import { connect, createServer, ConnectOptions, ServerOptions, Server, TLSSocket, DEFAULT_MAX_VERSION, DEFAULT_MIN_VERSION, getCiphers } from "node:tls";
+import { connect, createServer, ConnectOptions, ServerOptions, Server, TLSSocket, DEFAULT_MAX_VERSION, DEFAULT_MIN_VERSION } from "node:tls";
 import { readFileSync } from "node:fs";
 import { stdout } from "node:process";
 
@@ -8,20 +8,6 @@ async function serve(socket: owned<TLSSocket>): Task<void> {
     const request = await socket.readText();
     if (request === null) await socket.end();
     else await socket.end(request);
-}
-
-function checkTickets(server: Server, key: string, cert: string): void {
-    if (DEFAULT_MIN_VERSION().isEmpty || DEFAULT_MAX_VERSION().isEmpty || getCiphers().count === 0) throw new Error("defaults");
-    const first = createServer(new ServerOptions(key, cert));
-    const before = first.getTicketKeys();
-    if (before.count === 0) throw new Error("ticket keys");
-    server.setTicketKeys(before);
-    const after = server.getTicketKeys();
-    if (after.count !== before.count) throw new Error("ticket keys roundtrip");
-
-    for (let i: uint32 = 0; i < before.count; i += 1) {
-        if (before[i] !== after[i]) throw new Error("ticket key value changed");
-    }
 }
 
 async function checkSocket(
@@ -112,7 +98,7 @@ export async function main(): Task<void> {
     const addr = await server.listen(0, "127.0.0.1");
     const bound = server.address();
     if (!listening.value.load() || bound === null || bound.port === 0 || bound.address !== "127.0.0.1") throw new Error("listen");
-    checkTickets(server, key, cert);
+    if (DEFAULT_MIN_VERSION().isEmpty || DEFAULT_MAX_VERSION().isEmpty) throw new Error("defaults");
     let opts = new ConnectOptions("127.0.0.1", addr.port);
     opts.servername = "localhost";
     opts.ca = cert;

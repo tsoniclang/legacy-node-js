@@ -259,6 +259,8 @@ through construction failure or the last server wrapper release.
 
 ### Files of https
 
+- `contract/cases/https/malformed.out`, `contract/cases/https/malformed.ts`
+- `contract/cases/https/tickets.out`, `contract/cases/https/tickets.ts`
 - `contract/cases/https/closed.out`, `contract/cases/https/closed.ts`
 - `contract/cases/https/late-errors.out`, `contract/cases/https/late-errors.ts`
 - `contract/cases/https/configured.out`, `contract/cases/https/configured.ts`

@@ -311,6 +311,11 @@ and HTTP/2 use this same construction path.
 
 ### Files of tls
 
+- `contract/cases/tls/tickets.out`, `contract/cases/tls/tickets.ts`
+- `contract/cases/tls/ciphers.out`, `contract/cases/tls/ciphers.ts`
+- `contract/cases/tls/lists.out`, `contract/cases/tls/lists.ts`
+- `contract/cases/tls/selector.out`, `contract/cases/tls/selector.ts`
+- `contract/cases/tls/signatures.out`, `contract/cases/tls/signatures.ts`
 - `contract/cases/tls/release.out`, `contract/cases/tls/release.ts`
 - `contract/cases/tls/handshake.out`, `contract/cases/tls/handshake.ts`
 - `contract/cases/tls/break.out`, `contract/cases/tls/break.ts`

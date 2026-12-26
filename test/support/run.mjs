@@ -34,6 +34,16 @@ if (Boolean(driver) !== Boolean(process.env.TSONIC_PROVIDER)) throw new Error("S
 const clients = !parts.length && !platform ? [] : null;
 const runClient = driver ? (await import(pathToFileURL(resolve(driver)))).runClient : runJavaScript;
 
+// Every provider builds and runs every client. SslStream does not expose
+// the OpenSSL callbacks, ticket keys or configuration queries below.
+const csharp = JSON.parse(readFileSync(join(provider, "package.json"), "utf8")).name === "@tsonic/node-csharp";
+const unsupported = new Map([
+    ["tls/callback.ts", "alpnCallback"], ["tls/selector.ts", "alpnCallback"],
+    ["tls/release.ts", "alpnCallback"], ["https/handshake.ts", "alpnCallback"],
+    ["tls/tickets.ts", "getTicketKeys"], ["https/tickets.ts", "getTicketKeys"],
+    ["tls/signatures.ts", "sigalgs"], ["tls/ciphers.ts", "getCiphers"]
+]);
+
 function run([program, ...inputs], cwd) {
     return new Promise(done => execFile(program, inputs, { cwd, timeout: 60000 }, (error, output, errors) => {
         done({ ok: error === null, output, code: error === null ? 0 : error.code, signal: error?.signal, errors });
@@ -111,6 +121,12 @@ async function check(name, folder, endpoint) {
     }
     const { ok, code, output, errors, command } = await runClient(folder, provider);
     if (!ok) return output + errors + "exit " + code;
+    if (csharp && (unsupported.has(name) || name === "tls/lists.ts")) {
+        const expected = name === "tls/lists.ts" ? "ERR_SSL_NO_CIPHER_MATCH:" :
+            "ERR_TLS_UNSUPPORTED_OPTION: " + unsupported.get(name) + " is unavailable with SslStream";
+        return code === 1 && errors.includes(expected) ? null :
+            "Expected exit 1 with " + expected + ", received " + code + "\n" + errors;
+    }
     const wanted = generated?.expected ?? readFileSync(join(cases, name.replace(/ts$/, "out")), "utf8");
     if (code !== (generated?.code ?? 0)) return output + errors + "exit " + code;
     const extra = await repeat(name, folder, command, wanted);

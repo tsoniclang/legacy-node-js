@@ -282,6 +282,9 @@ inside the process, excluding compilation, setup and the control pipe.
 Check every paired result and both exit statuses. Keep every sample. Compare the best
 Tsonic time to the best handwritten time. Target 1.10 or below.
 Record reasons through 1.50 and track any larger ratio as a defect.
+The JavaScript JSON reading cases have a limit of 3.0 because the typed
+reader checks duplicate names and integer spellings that the native
+parser discards. See the [JSON comparison](https://github.com/tsoniclang/libs/blob/main/json/docs/design.md#paired-measurements).
 These measurements are separate from the ordinary use and signature tests.
 
 Copy the same file as a whole and in chunks. Verify the output bytes.

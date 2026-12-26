@@ -19,6 +19,7 @@ export async function main(): Task<void> {
     const eof = new Shared<Atomic<boolean>>(new Atomic<boolean>(false));
     const seen = copy(eof);
     const token = server.onConnection(move(async (peer: owned<Socket>): Task<void> => {
+        const flag = copy(seen);
         let head = "";
         while (!head.endsWith("\r\n\r\n")) {
             const part = await peer.readText();
@@ -26,7 +27,7 @@ export async function main(): Task<void> {
             head += part;
         }
         await peer.write("HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: keep-alive\r\n\r\nx");
-        if (await peer.read() === null) seen.value.store(true);
+        if (await peer.read() === null) flag.value.store(true);
         peer.close();
     }));
     const address = await server.listen(0, "127.0.0.1");

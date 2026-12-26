@@ -211,7 +211,10 @@ The test runner sets `TSONIC_TEST_NODE` to its absolute Node executable.
 Both targets use this only for external Node fixtures such as `echo.mjs`.
 Executable names, working directory, limits and streams are passed through
 the public API. Check plain processes with `/bin/cat`, `/usr/bin/printf`
-and `/bin/sh` as well. Cover a full input pipe while both output pipes
+and `/bin/sh` as well. Use `/usr/bin/true` for the overloads and find
+`dd` on PATH for the blocked writer. Check a changed directory against
+the full path of the fixture's `src` folder. The shell search path must
+include `/bin` on macOS. Cover a full input pipe while both output pipes
 are busy, an environment PATH, delayed close after exit and both output
 limits. Wait explicitly for each expected listener before main returns.
 

@@ -159,6 +159,11 @@ second hash digest fails with ERR_CRYPTO_HASH_FINALIZED. A second HMAC
 digest is empty as in Node. Never copy a
 cipher or HMAC state through an operation the provider lacks.
 
+For authenticated decryption, provide the tag with `setAuthTag`
+before `final`. A missing or incorrect tag makes `final` fail and
+closes the decipher. Discard any data returned by `update` if
+authentication fails. Test this on AES-256-GCM and ChaCha20-Poly1305.
+
 Key generation accepts rsa, ec, ed25519 and x25519, with modulusLength for
 RSA and namedCurve for EC. These four key families define the portable
 form. Other families can need provider-specific parameters absent from

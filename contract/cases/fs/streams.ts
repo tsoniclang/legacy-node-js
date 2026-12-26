@@ -28,10 +28,18 @@ async function openFailure(): Task<void> {
     catch (error) { if (!error.message.startsWith("ENOENT")) throw move(error); }
     ending.close();
 
+    const expected = readFileSync("data.txt");
     const opening = createReadStream("data.txt");
     const item = opening.read();
     opening.close();
-    try { await move(item); throw new Error("read after early close"); }
+    // A native read can finish before close. A pending read must fail.
+    try {
+        const bytes = await move(item);
+        if (bytes === null || bytes.count !== expected.count) throw new Error("incomplete read");
+        for (let i: uint32 = 0; i < expected.count; i += 1) {
+            if (bytes[i] !== expected[i]) throw new Error("wrong bytes");
+        }
+    }
     catch (error) { if (!error.message.startsWith("ERR_STREAM_PREMATURE_CLOSE:")) throw move(error); }
 
     let input = new StreamOptions();

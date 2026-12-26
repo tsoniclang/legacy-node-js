@@ -20,7 +20,8 @@ const groups = {
         hash: standard,
         hmac: standard,
         gzip: standard,
-        events: { js: 1.5, mojo: 1.1 }, // Take a listener snapshot under the lock before delivery.
+        // Hold a shared snapshot through delivery, even if a listener removes others or drops the emitter.
+        events: { js: 1.6, mojo: 1.1 },
     },
     http: {
         small: { js: 1.5, mojo: 1.1 }, // Check stream state and await each response's completion.

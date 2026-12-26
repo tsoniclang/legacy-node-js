@@ -1,4 +1,4 @@
-import { FSWatcher, mkdirSync, renameSync, watch, WatchEvent, WatchOptions, writeFileSync } from "node:fs";
+import { FSWatcher, mkdirSync, readFileSync, renameSync, watch, WatchEvent, WatchOptions, writeFileSync } from "node:fs";
 import { EventEmitter, once } from "node:events";
 import { platform, stdout } from "node:process";
 import { setInterval } from "node:timers";
@@ -10,8 +10,6 @@ function listen(events: owned<Shared<EventEmitter<string>>>, state: owned<Shared
     options.recursive = true;
     return watch("tree", options, move((event: WatchEvent): void => {
         const name = event.filename ?? "";
-        // FSEvents can deliver the creation that preceded the write.
-        if (name === "first/file" && event.eventType === "rename" && platform() === "darwin") return;
         if (name === "stop") {
             const live = owner.upgrade();
             if (live === null) throw new Error("no owner");
@@ -36,14 +34,24 @@ export async function main(): Task<void> {
         using guard = state.value.lock();
         guard.value = move(watcher);
     }
-    const changed = once(events.value, "first/file");
-    const writer = platform() === "darwin" ? setInterval((): void => { writeFileSync("tree/first/file", "new"); }, 50) : null;
-    writeFileSync("tree/first/file", "new");
-    if (await move(changed) !== "change") throw new Error("existing file");
-    if (writer !== null) writer.close();
+    const darwin = platform() === "darwin";
+    if (darwin) {
+        // An immediate write can precede the start of the FSEvents stream.
+        const ready = once(events.value, "first/ready");
+        const timer = setInterval((): void => { writeFileSync("tree/first/ready", "ready"); }, 50);
+        await move(ready);
+        timer.close();
+    }
     const created = once(events.value, "second");
     mkdirSync("tree/second");
     if (await move(created) !== "rename") throw new Error("new directory");
+    const changed = once(events.value, "first/file");
+    const writer = darwin ? setInterval((): void => { writeFileSync("tree/first/file", "new"); }, 50) : null;
+    writeFileSync("tree/first/file", "new");
+    const kind = await move(changed);
+    if (writer !== null) writer.close();
+    if (kind !== "change" && !(darwin && kind === "rename")) throw new Error("existing file");
+    if (readFileSync("tree/first/file", "utf8") !== "new") throw new Error("file content");
     const nested = once(events.value, "second/note");
     writeFileSync("tree/second/note", "note");
     if ((await move(nested)).isEmpty) throw new Error("new subtree");

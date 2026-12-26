@@ -202,6 +202,8 @@ fails that operation with `ERR_STREAM_PREMATURE_CLOSE`. Further attempts
 to start work fail with `ERR_STREAM_DESTROYED`. An earlier file error
 retains its own code. `watch` starts one native watcher; the owned listener runs for every native event with a `WatchEvent` value copy whose `eventType` is `"rename"` or `"change"` and whose `filename` is the changed path relative to the watched path or `null`; listener errors propagate according to the subscription contract. `onChange` returns an `EventSubscription` from `node:events` and removes the listener on `close()`. `FSWatcher.close()` is idempotent and stops watching; `recursive` is supported only where the platform supports it and otherwise fails at `watch` with the native code (`ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`). `onChange` takes an owned listener and is the typed subscription reused from `node:events`; there is no second subscription class. `accessSync(path)` checks existence (`F_OK`); `accessSync(path, mode)` uses the `constants` bits and fails with `ENOENT` or `EACCES` as the platform says. `chmodSync`, `chmod`, open and write-stream creation pass numeric modes through to Node up to 2147483647. The operating system applies the permission bits. A higher mode fails with `ERR_OUT_OF_RANGE` in `src/fs/from-node.ts` because the Node 26.13.1 native binding can terminate the process on a mode outside the signed 32-bit range. `utimesSync` takes seconds since the Unix epoch as `float64`; `NaN` or infinite values fail with `ERR_INVALID_ARG_VALUE`. `appendFileSync(path, Slice<uint8>)` copies the borrowed slice only for the call and appends bytes; the text overload appends UTF-8.
 
+With a recursive watcher on macOS, the event kind does not tell you whether a file is new or has changed. Inspect the file at the reported path.
+
 The text overloads of `readFileSync` and `readFile` pass the requested
 encoding to Node, which performs the read and conversion in one operation.
 An empty name selects bytes in Node and fails with `ERR_INVALID_ARG_VALUE`
@@ -297,10 +299,10 @@ The following names identify required scenarios.
   reports relative names in pre-existing and newly added directories.
   Rename a directory and check the next write under its new path. The
   promises form stops at early iterator return. On macOS a write during
-  watcher startup can be missed. A recursive watch can report an earlier
-  creation as a rename before a change to the same file. Keep writing
-  until the expected event arrives, then stop the writer. On Linux
-  check the first event from one write.
+  watcher startup can be missed. Wait for the watcher to report a test
+  file, then for the creation of a second directory. Only then change
+  the existing file and check its relative name and contents. On Linux
+  check for a change event from one write.
 - `access-modes`: F_OK/R_OK/W_OK/X_OK on existing, missing and non-readable cases as the platform allows.
 - `chmod-utimes`: exercise modes 4096 and 65535, verify executable access, check the JavaScript signed upper bound in `test/platform/numbers.ts`, utimes sets times, a negative timestamp selects the current wall time, NaN/infinity errors, missing path ENOENT.
 - `link-and-readlink`: symlinkSync then readlinkSync; broken link lstat distinguishes link.

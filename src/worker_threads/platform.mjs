@@ -30,8 +30,15 @@ function checkOpen(handle) {
     if (handle.closed) throw new Error("ERR_CLOSED_MESSAGE_PORT: Message port is closed");
 }
 
-function send(target, data, transfer) {
+// Node clones the whole backing buffer, including any spare or pooled bytes.
+function cloneInput(data) {
+    return data instanceof Uint8Array && data.byteLength !== data.buffer.byteLength
+        ? new Uint8Array(data) : data;
+}
+
+function send(target, input, transfer) {
     try {
+        const data = cloneInput(input);
         if (transfer === null) {
             target.postMessage(data);
             return;
@@ -59,7 +66,7 @@ function optionsFor(options, execArgv, argv, workerData) {
     const result = {};
     if (execArgv !== null) result.execArgv = execArgv;
     if (argv !== null) result.argv = argv;
-    if (workerData !== null) result.workerData = workerData;
+    if (workerData !== null) result.workerData = cloneInput(workerData);
     if (options.env !== null) {
         result.env = Object.create(null);
         for (const { name, value } of options.env) result.env[name] = value;

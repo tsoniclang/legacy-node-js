@@ -296,7 +296,7 @@ reply over loopback, checking response codes and all bytes. Both servers
 keep the connection alive. The runner also measures the globals and JSON
 clients against their own providers.
 
-The JavaScript `events`, `url`, `small` and `large` comparisons have a
+The JavaScript `events`, `url` and `small` comparisons have a
 limit of 1.50. The event emitter retains a snapshot under its lock and
 unlocks before calling listeners. Changes during delivery affect the
 next emission. Both URL clients use the native parser. The Tsonic

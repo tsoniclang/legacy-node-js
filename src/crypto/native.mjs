@@ -84,7 +84,7 @@ export function hmacDigestTextNative(handle, encoding) {
 }
 
 export function createCipherNative(algorithm, key, iv) {
-    try { return nodeCreateCipheriv(algorithm, key, iv); } catch (error) { fail(error); }
+    try { return nodeCreateCipheriv(algorithm, key, iv, { authTagLength: 16 }); } catch (error) { fail(error); }
 }
 
 export function cipherUpdateDataNative(handle, data) {
@@ -120,7 +120,7 @@ export function cipherSetAutoPaddingNative(handle, enabled) {
 }
 
 export function createDecipherNative(algorithm, key, iv) {
-    try { return nodeCreateDecipheriv(algorithm, key, iv); } catch (error) { fail(error); }
+    try { return nodeCreateDecipheriv(algorithm, key, iv, { authTagLength: 16 }); } catch (error) { fail(error); }
 }
 
 export function decipherUpdateDataNative(handle, data) {

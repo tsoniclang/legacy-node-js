@@ -281,7 +281,8 @@ pairs on one core with no competing builds by the runner. Time the batch
 inside the process, excluding compilation, setup and the control pipe.
 Check every paired result and both exit statuses. Keep every sample. Compare the best
 Tsonic time to the best handwritten time. Target 1.10 or below.
-Record reasons through 1.50 and track any larger ratio as a defect.
+Record reasons through 1.50. Track larger ratios as defects except for
+the documented JavaScript event dispatch and JSON reading limits.
 The JavaScript JSON reading cases have a limit of 3.0 because the typed
 reader checks duplicate names and integer spellings that the native
 parser discards. See the [JSON comparison](https://github.com/tsoniclang/libs/blob/main/json/docs/design.md#paired-measurements).
@@ -296,10 +297,14 @@ reply over loopback, checking response codes and all bytes. Both servers
 keep the connection alive. The runner also measures the globals and JSON
 clients against their own providers.
 
-The JavaScript `events`, `url` and `small` comparisons have a
-limit of 1.50. The event emitter retains a snapshot under its lock and
-unlocks before calling listeners. Changes during delivery affect the
-next emission. Both URL clients use the native parser. The Tsonic
+The JavaScript `events` comparison has a limit of 1.60. Each emission
+retains the listener snapshot under the shared state lock and unlocks
+before calling listeners. A listener can remove other listeners or drop
+the emitter without invalidating the current delivery. The handwritten
+Node control uses an ordinary listener array.
+
+The JavaScript `url` and `small` comparisons have a limit of 1.50.
+Both URL clients use the native parser. The Tsonic
 boundary checks the strings returned by the host for unpaired surrogates.
 For both HTTP payload sizes the Tsonic server checks the outgoing
 stream state and awaits completion, including failure, close and abort.

@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { createSocket, RemoteInfo, Socket } from "node:dgram";
 import { EventEmitter, once } from "node:events";
-import { stdout } from "node:process";
+import { platform, stdout } from "node:process";
 
 async function roundTrip(sender: Socket, events: EventEmitter<uint32>, size: uint32): Task<void> {
     const arrived = once(events, "packet");
@@ -27,7 +27,7 @@ async function check(family: string, host: string, limit: uint32): Task<void> {
         post.value.emit("packet", senderMatches && valid && info.size === size ? size : 99999);
     }));
     await roundTrip(sender, events.value, 0);
-    if (family === "udp6") await roundTrip(sender, events.value, 65508);
+    if (family === "udp6" && limit > 65508) await roundTrip(sender, events.value, 65508);
     await roundTrip(sender, events.value, limit);
     try {
         await sender.send(Buffer.alloc(limit + 1, 89));
@@ -41,7 +41,8 @@ async function check(family: string, host: string, limit: uint32): Task<void> {
 }
 
 export async function main(): Task<void> {
-    await check("udp4", "127.0.0.1", 65507);
-    await check("udp6", "::1", 65527);
+    const darwin = platform() === "darwin";
+    await check("udp4", "127.0.0.1", darwin ? 9216 : 65507);
+    await check("udp6", "::1", darwin ? 9216 : 65527);
     stdout().write("udp limits ok\n");
 }

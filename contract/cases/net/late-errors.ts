@@ -18,13 +18,19 @@ async function start(events: owned<Shared<EventEmitter<string>>>, watch: boolean
             input.close();
             const task = copy(pending);
             const id = copy(label);
-            await once(task.value, id);
+            const release = once(task.value, id);
+            task.value.emit("ready-" + id, id);
+            await move(release);
             task.value.emit("finished", id);
             throw new Error(id);
         }));
     }
     const address = await server.listen(0, "127.0.0.1");
+    const first = once(events.value, "ready-first");
+    const second = once(events.value, "ready-second");
     const peer = await connect(address.port, "127.0.0.1");
+    await move(first);
+    await move(second);
     peer.close();
     await server.close();
 }

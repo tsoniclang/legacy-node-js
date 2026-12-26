@@ -305,7 +305,10 @@ ticket until completion. Close or reset the stream to interrupt the wait.
 The HTTP/2 session handshake uses the shared `finishOnce` in
 `src/events/transport.mjs` for completion after listener removal. The installed failure client checks that an HTTP/2
 stream reset before headers rejects the pending response. Native checks
-exercise server, session and stream timeouts and errors.
+exercise server, session and stream timeouts and errors. In the session
+destruction check, wait for the server's PING acknowledgement before
+closing the listener. On macOS the client can receive settings before
+that acknowledgement, and closing then can cancel the ping.
 
 Both listener types reuse the `node:net` address snapshot. Check the
 unbound address, repeated listen and close, the peer stream limit and

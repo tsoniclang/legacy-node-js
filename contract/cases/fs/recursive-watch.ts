@@ -1,6 +1,7 @@
 import { FSWatcher, mkdirSync, renameSync, watch, WatchEvent, WatchOptions, writeFileSync } from "node:fs";
 import { EventEmitter, once } from "node:events";
-import { stdout } from "node:process";
+import { platform, stdout } from "node:process";
+import { setInterval } from "node:timers";
 
 function listen(events: owned<Shared<EventEmitter<string>>>, state: owned<Shared<Mutex<FSWatcher | null>>>): FSWatcher {
     const output = move(events);
@@ -9,6 +10,8 @@ function listen(events: owned<Shared<EventEmitter<string>>>, state: owned<Shared
     options.recursive = true;
     return watch("tree", options, move((event: WatchEvent): void => {
         const name = event.filename ?? "";
+        // FSEvents can deliver the creation that preceded the write.
+        if (name === "first/file" && event.eventType === "rename" && platform() === "darwin") return;
         if (name === "stop") {
             const live = owner.upgrade();
             if (live === null) throw new Error("no owner");
@@ -34,8 +37,10 @@ export async function main(): Task<void> {
         guard.value = move(watcher);
     }
     const changed = once(events.value, "first/file");
+    const writer = platform() === "darwin" ? setInterval((): void => { writeFileSync("tree/first/file", "new"); }, 50) : null;
     writeFileSync("tree/first/file", "new");
     if (await move(changed) !== "change") throw new Error("existing file");
+    if (writer !== null) writer.close();
     const created = once(events.value, "second");
     mkdirSync("tree/second");
     if (await move(created) !== "rename") throw new Error("new directory");

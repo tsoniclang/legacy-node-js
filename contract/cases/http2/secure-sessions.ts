@@ -123,12 +123,6 @@ async function secure(): Task<void> {
     await server.close();
 }
 
-async function destroy(session: owned<ServerHttp2Session>): Task<void> {
-    await session.ping();
-    stdout().write("destroy\n");
-    session.destroy();
-}
-
 export async function main(): Task<void> {
     try { createSecureServer(new SecureServerOptions("bad", "bad")); throw new Error("malformed credentials"); }
     catch (error) { if (!error.message.startsWith("ERR_OSSL_PEM_NO_START_LINE:")) throw move(error); }
@@ -137,9 +131,19 @@ export async function main(): Task<void> {
     catch (error) { if (!error.message.startsWith("ERR_INVALID_URL:")) throw move(error); }
     await plain();
     await secure();
-    const server = createServer(destroy);
+    const signal = new Shared<EventEmitter<boolean>>(new EventEmitter<boolean>());
+    const done = once(signal.value, "destroyed");
+    const post = copy(signal);
+    const server = createServer(move(async (session: owned<ServerHttp2Session>): Task<void> => {
+        const complete = copy(post);
+        await session.ping();
+        stdout().write("destroy\n");
+        session.destroy();
+        complete.value.emit("destroyed", true);
+    }));
     const bound = await server.listen(0, "127.0.0.1");
     const client = await connect(`http://127.0.0.1:${bound.port}`);
+    await move(done);
     await server.close();
     client.destroy();
     stdout().write("done\n");

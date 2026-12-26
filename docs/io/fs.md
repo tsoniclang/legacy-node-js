@@ -296,7 +296,11 @@ The following names identify required scenarios.
   stops the remaining listeners and all later events. A recursive watch
   reports relative names in pre-existing and newly added directories.
   Rename a directory and check the next write under its new path. The
-  promises form stops at early iterator return.
+  promises form stops at early iterator return. On macOS a write during
+  watcher startup can be missed. A recursive watch can report an earlier
+  creation as a rename before a change to the same file. Keep writing
+  until the expected event arrives, then stop the writer. On Linux
+  check the first event from one write.
 - `access-modes`: F_OK/R_OK/W_OK/X_OK on existing, missing and non-readable cases as the platform allows.
 - `chmod-utimes`: exercise modes 4096 and 65535, verify executable access, check the JavaScript signed upper bound in `test/platform/numbers.ts`, utimes sets times, a negative timestamp selects the current wall time, NaN/infinity errors, missing path ENOENT.
 - `link-and-readlink`: symlinkSync then readlinkSync; broken link lstat distinguishes link.

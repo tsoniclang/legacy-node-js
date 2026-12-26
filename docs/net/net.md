@@ -220,6 +220,8 @@ The following scenarios are test requirements.
 - IPv4 and IPv6 addresses, subnets and ranges are checked; `rules()` is an independent copy; invalid types throw `ERR_INVALID_ARG_VALUE`.
 - `SocketAddress` copies address, family, port and flowlabel and works with `BlockList.check`.
 - `resetAndDestroy` fails a pending read once and later operations fail.
+  The client can connect before the server accepts, as on macOS. Wait
+  for the server handler to start its read before resetting the peer.
 - defaults round-trip for family selection and attempt timeout; `autoSelectFamily: true` connects on loopback; the default timeout setter throws for an invalid timeout and a bad per-connection timeout fails the connection task.
 
 ## JavaScript implementation
@@ -291,6 +293,7 @@ Test refusal on a released loopback port, queued accepts without handlers,
 TCP and local listener errors, and delivery of a synchronous callback
 failure to the error handler.
 
+When a server runs out of file descriptors, Node closes the waiting connection on macOS and Linux.
 An accepted socket with no connection listener is destroyed. Exercise
 this on a loopback server. Test a bad local address on both connection
 forms and verify the error at await. In IPv6 formatting every low
@@ -319,7 +322,8 @@ The transport observer tracks server and socket handler tasks separately.
 The [callback rule](../io/events.md#kept-callbacks) retains error
 listeners through the last outstanding handler. An exception in a
 synchronous listener is uncaught. The `late-errors.ts` client starts
-two handlers, closes the server, then fails one handler at a time.
+two handlers and waits until both have registered their waits before
+closing the server. Then it fails one handler at a time.
 Check both deliveries with a listener and both completions without one.
 
 ### Files of net

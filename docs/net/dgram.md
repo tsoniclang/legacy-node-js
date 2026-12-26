@@ -106,7 +106,9 @@ export function createSocket(family: string): Socket;
   datagrams on IPv4 and IPv6 loopback. Check the length, sender metadata and both
   edge bytes of every nonempty packet. Linux accepts 65,507 bytes on IPv4 and 65,527
   on IPv6. Check rejection one byte above each limit and explicitly
-  check that 65,508 still works on IPv6.
+  check that 65,508 still works on IPv6. On macOS the default UDP
+  datagram limit is 9,216 bytes for both families. Check both limits
+  against the host, then send a small packet on the same socket.
 - `address()` reports a non-zero assigned port; binding twice rejects with `ERR_SOCKET_ALREADY_BOUND`.
 - send auto-binds and delivers a datagram.
 - oversized datagram rejects the send task with `EMSGSIZE`.

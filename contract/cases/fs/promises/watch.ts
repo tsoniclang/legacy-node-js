@@ -1,6 +1,7 @@
 import { watch } from "node:fs/promises";
 import { writeFileSync, WatchOptions } from "node:fs";
-import { stdout } from "node:process";
+import { platform, stdout } from "node:process";
+import { setInterval } from "node:timers";
 
 async function first(): Task<string> {
     for await (const event of watch("events.txt")) {
@@ -12,8 +13,10 @@ async function first(): Task<string> {
 export async function main(): Task<void> {
     writeFileSync("events.txt", "first");
     const pending = first();
+    const writer = platform() === "darwin" ? setInterval((): void => { writeFileSync("events.txt", "second"); }, 50) : null;
     writeFileSync("events.txt", "second");
     const event = await move(pending);
+    if (writer !== null) writer.close();
     if (event !== "change" && event !== "rename") throw new Error("event");
     try {
         for await (const unexpected of watch("absent")) throw new Error(unexpected.eventType);

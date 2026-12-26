@@ -57,8 +57,10 @@ async function participant(pair, hand, name) {
     };
 }
 
-function median(ns) {
-    return ns.toSorted((a, b) => a - b)[3] / 1e6;
+const rounds = 15;
+
+function best(ns) {
+    return Math.min(...ns) / 1e6;
 }
 
 async function measure(pair, name) {
@@ -66,7 +68,7 @@ async function measure(pair, name) {
     const b = await participant(pair, true, name);
     const samples = [[], []];
     try {
-        for (let round = -2; round < 7; round++) {
+        for (let round = -2; round < rounds; round++) {
             const order = round % 2 === 0 ? [a, b] : [b, a];
             const first = await order[0].sample(name);
             const second = await order[1].sample(name);
@@ -83,7 +85,7 @@ async function measure(pair, name) {
     } finally {
         await Promise.all([a.close(), b.close()]);
     }
-    const [tsonic, hand] = samples.map(median);
+    const [tsonic, hand] = samples.map(best);
     const ratio = tsonic / hand;
     const status = ratio > 1.5 ? "defect" : ratio > 1.1 ? "review" : "ok";
     console.log(JSON.stringify({ name, target: pair.target, tsonic, hand, ratio, status, samples }));
@@ -93,7 +95,7 @@ async function run(mode, target, root, selection) {
     assert(["build", "measure"].includes(mode) && ["js", "mojo"].includes(target));
     const supported = Object.keys(groups).filter(key => target === "mojo" || key !== "pointers");
     const all = selection.length ? selection : supported;
-    console.log(JSON.stringify({ mode, target, node: process.version, cpu: cpus()[0].model, rounds: 7, units: "ms" }));
+    console.log(JSON.stringify({ mode, target, node: process.version, cpu: cpus()[0].model, rounds, units: "ms" }));
     for (const text of all) {
         const [group, only] = text.split(":");
         assert(supported.includes(group) && (!only || groups[group].includes(only)), text);

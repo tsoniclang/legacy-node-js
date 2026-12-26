@@ -200,6 +200,11 @@ The handle inputs of factory-created classes belong to the private module
 `src/child_process/bindings.ts`. Only this package can name them. The constructor
 transfers ownership without exposing a platform object.
 
+For spawnSync, execFileSync and execFile, let a grandchild inherit both
+output pipes. Test timeout and output overflow separately. Each call
+must finish before that grandchild exits and retain the expected signal,
+partial output or overflow error.
+
 A client stops only a child that it starts, verifies the exit signal,
 and checks that a repeated kill after exit reports false.
 
@@ -221,6 +226,7 @@ limits. Wait explicitly for each expected listener before main returns.
 ### Files of child_process
 
 - `contract/cases/child_process/execfile.out`, `contract/cases/child_process/execfile.ts`
+- `contract/cases/child_process/inherited.out`, `contract/cases/child_process/inherited.ts`
 - `contract/cases/child_process/input.out`, `contract/cases/child_process/input.ts`
 - `contract/cases/child_process/duplex.out`, `contract/cases/child_process/duplex.ts`
 - `contract/cases/child_process/missing.out`, `contract/cases/child_process/missing.ts`

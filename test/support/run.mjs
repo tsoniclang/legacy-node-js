@@ -116,6 +116,7 @@ async function check(name, folder, endpoint) {
     const extra = await repeat(name, folder, command, wanted);
     if (extra !== null) return extra;
     if (generated?.error && !errors.includes(generated.error)) return "expected " + generated.error + ", received " + errors;
+    if (name === "dns/missing.ts" && errors) process.stderr.write(errors);
     if (name === "process/handles.ts" && errors !== "independent diagnostic\n") {
         return "Expected diagnostic after ending a stderr wrapper, received " + JSON.stringify(errors);
     }

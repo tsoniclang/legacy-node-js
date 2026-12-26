@@ -328,6 +328,7 @@ through a local DNS fixture. Shared data classes for lookup, records, resolver o
 
 - `contract/cases/dns/lookup-options.out`, `contract/cases/dns/lookup-options.ts`
 - `contract/cases/dns/localhost.out`, `contract/cases/dns/localhost.ts`
+- `contract/cases/dns/missing.out`, `contract/cases/dns/missing.ts`
 - `contract/cases/dns/record-values.out`, `contract/cases/dns/record-values.ts`
 - `contract/cases/dns/records.out`, `contract/cases/dns/records.ts`
 - `src/dns.ts`

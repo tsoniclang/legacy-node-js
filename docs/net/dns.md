@@ -262,7 +262,7 @@ Validation fails through the task for async operations and directly for synchron
 `src/dns.ts` owns the operations. `src/dns/promises.ts` re-exports them.
 `contract/cases/dns/localhost.ts` checks literal addresses. The record
 client `contract/cases/dns/records.ts` uses an IPv4 loopback server in
-`test/support/dns.mjs` with an ephemeral port. The runner closes the server after
+`test/network/dns.mjs` with an ephemeral port. The runner closes the server after
 the client exits, including on failure. The same loopback fixture supplies an ordered pair of TLSA records.
 Verify both byte arrays in the order confirmed by Node. The lookup client
 exercises a family of zero, a zero hint mask, all three orders and explicit

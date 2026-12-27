@@ -260,7 +260,7 @@ the error.
 ### Tests
 
 The installed clients in `contract/cases/process/` are `env.ts`,
-`handles.ts`, `snapshots.ts`, `values.ts` and `warnings.ts`. `test/support/process.mjs` supplies the identity,
+`handles.ts`, `snapshots.ts`, `values.ts` and `warnings.ts`. `test/platform/process.mjs` supplies the identity,
 status and live host checks as installed clients. The test requirements include the
 following checks.
 

@@ -279,7 +279,7 @@ Connect, listen, write and end use the shared `finishOnce` in
 The installed TCP checks cover local binding, explicit connection
 options and the returned payload. The lifecycle client checks duplicate
 listen, unstarted close, repeated close and signed limits. The platform
-checks in `test/platform/network.mjs` verify completed, destroyed and failed
+checks in `test/native/network.mjs` verify completed, destroyed and failed
 sockets, pending writes, finish and listener cleanup.
 
 The TCP server adapter also owns the listener operations for the HTTP

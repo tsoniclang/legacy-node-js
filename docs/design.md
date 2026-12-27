@@ -74,22 +74,30 @@ The test column names installed clients, grouped by module.
 | network | http | HTTP requests, responses and servers | events, net, stream, string_decoder | `src`, `src/http`, `src/network` | `src/http.ts` | `docs/net/http.md` | `contract/cases/http` |
 | network | http2 | HTTP/2 sessions and streams | events, http, net, stream, string_decoder, tls | `src`, `src/http2` | `src/http2.ts` | `docs/net/http2.md` | `contract/cases/http2` |
 | network | https | HTTP requests and servers over TLS | events, http, net, stream, tls | `src`, `src/https` | `src/https.ts` | `docs/net/https.md` | `contract/cases/https` |
-| tests | contract | Package structure, signatures and checked client uses | — | `test/contract` | — | `docs/design.md` | `test/contract` |
-| tests | support | Installed builds, fixtures and Node controls | contract | `test/support` | — | `docs/design.md` | `test/support` |
-| tests | platform | Native event ordering and resource lifetime | child_process, dgram, events, fs, http, http2, net, process, readline, stream, timers, tls, worker_threads, zlib | `test/platform` | — | `docs/design.md` | `test/platform` |
+| tests | architecture | Source structure and callback retention | support | `test/architecture` | — | `docs/design.md` | `test/architecture` |
+| tests | api | Public signatures and checked client uses | — | `test/architecture/api` | — | `docs/design.md` | `test/architecture/api` |
+| tests | support | Installed builds and parsing helpers | api, peers, platform | `test/support` | — | `docs/design.md` | `test/support` |
+| tests | platform | Installed host clients, generated controls and child fixtures | — | `test/platform` | — | `docs/design.md` | `test/platform` |
+| tests | peers | DNS and HTTP peers | — | `test/network` | — | `docs/design.md` | `test/network` |
+| tests | native | Native event ordering and resource lifetime | child_process, dgram, events, fs, http, http2, net, process, readline, stream, timers, tls, worker_threads, zlib | `test/native` | — | `docs/design.md` | `test/native` |
 | tests | cost | Paired measurements | — | `test/cost` | — | `docs/design.md` | `test/cost` |
 
 ### Structure check
 
-`test/contract/structure.mjs` reads this map and the file lists below
+The runner imports the public signature check from `test/architecture/api`.
+The structure check imports the Mojo parser from `test/support`. Keep the
+signature check independent of the runner and the parser so these imports
+stay acyclic.
+
+`test/architecture/structure.mjs` reads this map and the file lists below
 each module heading in the parts. Check files and folders in both
 directions, including clients, rules, native files and outputs. No
 file has two owners. Compare all package imports and re-exports against
 the allowed module edges. Reject cycles, including cycles in the map.
 The public entries must be exactly the files outside the private list.
 
-Use the shared `test/contract/{structure,mojo,retention}.mjs` from
-globals-js. The platform check verifies all three files at the same
+Use the shared `test/architecture/{structure,retention}.mjs` and `test/support/mojo.mjs` from
+globals-js. The native callback check verifies all three files at the same
 revision. Run the checker with the optional absolute path of a Mojo
 provider to check its module map and physical limits. Read the
 TypeScript parser from `TSONIC_ROOT` or the sibling compiler checkout.
@@ -318,12 +326,12 @@ The handwritten Node server gives the bytes to `end` and returns.
 4. Each signature requires a case for the ordinary way, for the empty or largest input, and for each error that the scope names.
 5. Compare behavior directly with Node, subject to the documented differences. Use the same inputs for the host control and the installed clients, including path syntax, file contents and coded errors. Check variable results by their promised properties.
 6. The case of an error checks the whole code, and that the function did throw.
-7. The cases for paths expect a system with `/`. `test/support/paths.mjs` supplies two generated clients, `path/many.ts` and `path/windows.ts`. Use Node's POSIX and Windows path operations on the same inputs in the client's working directory. Keep these cases in the full inventory for every target.
-8. `test/contract/scope.mjs` follows named exports in each provider and compares its public modules and signatures in both directions with the same checked `scope.md` and linked pages. Check each overload, constructors, field order, access, ownership, origins and abilities under LINK08. Reject duplicate entries and helpers exposed as public modules. Native checks verify thread, retention, failure and cleanup rules. Only documented F5 omissions qualify as platform limits.
+7. The cases for paths expect a system with `/`. `test/platform/paths.mjs` supplies two generated clients, `path/many.ts` and `path/windows.ts`. Use Node's POSIX and Windows path operations on the same inputs in the client's working directory. Keep these cases in the full inventory for every target.
+8. `test/architecture/api/scope.mjs` follows named exports in each provider and compares its public modules and signatures in both directions with the same checked `scope.md` and linked pages. Check each overload, constructors, field order, access, ownership, origins and abilities under LINK08. Reject duplicate entries and helpers exposed as public modules. Native checks verify thread, retention, failure and cleanup rules. Only documented F5 omissions qualify as platform limits.
 
-9. `test/support/os.mjs` supplies `os/platform.ts`. Compare the full sets of names and values for signals, errno and priorities. Check the sorted network interface names, address counts, MAC and IP fields against Node on the host. Compare total memory exactly. Use tolerances for free memory, uptime and load averages.
+9. `test/platform/os.mjs` supplies `os/platform.ts`. Compare the full sets of names and values for signals, errno and priorities. Check the sorted network interface names, address counts, MAC and IP fields against Node on the host. Compare total memory exactly. Use tolerances for free memory, uptime and load averages.
 
-10. `test/support/process.mjs` checks the declared version against the running Node interpreter. Check the process status after a normal return, a file read task, clearing a previously assigned status and an uncaught error, with the status set to 3. Compare every byte of a write larger than a pipe buffer through ordinary return. On Linux run the exit client again with the abort argument and core dumps disabled. Require SIGABRT from this child.
+10. `test/platform/process.mjs` checks the declared version against the running Node interpreter. Check the process status after a normal return, a file read task, clearing a previously assigned status and an uncaught error, with the status set to 3. Compare every byte of a write larger than a pipe buffer through ordinary return. On Linux run the exit client again with the abort argument and core dumps disabled. Require SIGABRT from this child.
 
 Check both missing files and paths through a regular file. With
 `throwIfNoEntry` false, ENOENT gives null for `statSync`, `lstatSync`
@@ -332,24 +340,24 @@ error for both `lstat` forms. Task `stat` takes no options.
 
 ### Native event checks
 
-`test/platform/callbacks.mjs` checks the shared source pin and native
+`test/native/callbacks.mjs` checks the shared source pin and native
 callback ownership on completion, error and cancellation.
-The platform tests use real Node handles. Deliver events at the native
+The native tests use real Node handles. Deliver events at the native
 boundary when public clients cannot determine the order of a close,
 cancellation or failure. Check the error code, listener removal and
 completion of each outstanding operation. These checks supplement the
 installed clients. They supply no credit for a public declaration.
 
-- `test/platform/network.mjs` checks pending socket connects, sends, shutdown,
+- `test/native/network.mjs` checks pending socket connects, sends, shutdown,
   datagram waits and TLS and HTTP/2 handshakes.
-- `test/platform/http.mjs` checks timeout, abort and close delivery on
+- `test/native/http.mjs` checks timeout, abort and close delivery on
   HTTP servers, messages, responses and requests. It verifies the pinned
   [HTTP token rule](net/http.md).
-- `test/platform/streams.mjs` checks pending writes and ends, direct file opens,
+- `test/native/streams.mjs` checks pending writes and ends, direct file opens,
   watcher cleanup, transport error selection and refusal of an unknown codec.
 - `test/platform/fs.ts` checks on Linux that a file opened before or after
   its caller throws leaves no descriptor behind.
-- `test/platform/process.mjs` checks standard stream events, process
+- `test/native/process.mjs` checks standard stream events, process
   diagnostics, unavailable worker operations, message delivery errors
   and the extent of cloned worker, port and broadcast bytes.
 
@@ -413,7 +421,7 @@ still have to run.
 
 Run the provider's installed `test/platform/numbers.ts` with `--platform`.
 The same option runs two generated supplementary suffix comparisons in
-`test/support/paths.mjs`. On both path syntaxes JavaScript uses Node's
+`test/platform/paths.mjs`. On both path syntaxes JavaScript uses Node's
 UTF-16 control and Mojo applies its UTF-8 length rule. The shared path
 clients still cover all paths and all suffixes with common units. Each
 platform case must pass. Keep JavaScript-specific limits on file positions, modes,
@@ -426,7 +434,7 @@ sources, including generated programs, to the test reader in
 `tsonic-js/test/support/uses.mjs`. `TSONIC_USES` may name another copy of
 this script. `TSONIC_ROOT` names the compiler checkout. Without these
 overrides both projects are siblings of this package. The reader uses the Tsonic compiler's
-selected calls, fields and constants. `test/contract/scope.mjs` matches each by
+selected calls, fields and constants. `test/architecture/api/scope.mjs` matches each by
 declaring module and source offset. An interface call uses the source offset of the interface name
 and the ordered slot. A target that the compiler cannot identify counts for
 no declaration. Compile the sources against the common form for this count
@@ -526,36 +534,45 @@ language support. The overload sets in the scope use one name per operation.
 An internal handle parameter is visible only to the package that owns it.
 Only a class with no public construction path uses a private constructor.
 
-### Files of contract
+### Files of architecture
 
-- `test/contract/mojo.mjs`
-- `test/contract/retention.mjs`
-- `test/contract/scope.mjs`
-- `test/contract/structure.mjs`
+- `test/architecture/retention.mjs`
+- `test/architecture/structure.mjs`
+
+### Files of api
+
+- `test/architecture/api/scope.mjs`
 
 ### Files of support
 
+- `test/support/mojo.mjs`
 - `test/support/pairs.mjs`
 - `test/support/prepare.mjs`
-- `test/support/exchange.mjs`
-- `test/support/dns.mjs`
-- `test/support/echo.mjs`
-- `test/support/os.mjs`
-- `test/support/paths.mjs`
-- `test/support/process.mjs`
 - `test/support/run.mjs`
-
 
 ### Files of platform
 
+- `test/platform/echo.mjs`
 - `test/platform/fs.ts`, `test/platform/fs.out`
-- `test/platform/worker-limits.ts`, `test/platform/worker-limits.out`
-- `test/platform/http.mjs`
-- `test/platform/callbacks.mjs`
 - `test/platform/numbers.ts`, `test/platform/numbers.out`, `test/platform/numbers.warnings`
-- `test/platform/network.mjs`
+- `test/platform/os.mjs`
+- `test/platform/paths.mjs`
 - `test/platform/process.mjs`
-- `test/platform/streams.mjs`
+- `test/platform/worker-limits.ts`, `test/platform/worker-limits.out`
+
+### Files of peers
+
+- `test/network/dns.mjs`
+- `test/network/exchange.mjs`
+
+### Files of native
+
+- `test/native/callbacks.mjs`
+- `test/native/http.mjs`
+- `test/native/network.mjs`
+- `test/native/process.mjs`
+- `test/native/streams.mjs`
+
 
 ### Files of cost
 

@@ -15,7 +15,19 @@ function checkCanonical(label: string, bytes: uint8[], expectedEncoding: string,
     }
 }
 
+function badLabel(label: string): void {
+    try {
+        const decoder = new TextDecoder(label, null, null);
+        throw new Error("accepted label " + decoder.encoding);
+    } catch (error) {
+        const expected = `ERR_ENCODING_NOT_SUPPORTED: The "${label}" encoding is not supported`;
+        if (error.message !== expected) throw move(error);
+    }
+}
+
 export function main(): void {
+    badLabel("");
+    badLabel("nonsense");
     const leBytes: uint8[] = [0x61, 0];
     checkCanonical("utf-16le", leBytes, "utf-16le", "a");
 

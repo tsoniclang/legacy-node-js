@@ -306,7 +306,17 @@ Tsonic. Node supplies only the record types represented by `AnyRecord`. The
 remaining arm after the other tags is TXT. A mixed answer can contain empty array slots and an untagged
 TLSA record in Node. Skip the empty slots and recognize the TLSA fields
 without changing answer order. Node stores the CAA value under the
-tag name. Read this key even when the tag is application-defined. `anyRecordType` and the typed field readers
+tag name. Read this key even when the tag is application-defined.
+
+For a CAA query, `resolveCaaNative` converts each raw answer to a
+`CaaFields` value with named fields `critical`, `tag` and `value` before
+the first Tsonic value copy. The declared Node value type names only
+`critical`. A copy of that type loses the property whose key is the tag.
+For an ANY query the raw answer remains an opaque handle until dispatch.
+Use the same native field extraction in both paths, preserve answer order
+and construct the public result classes in Tsonic.
+
+`anyRecordType` and the typed field readers
 extract strings, numbers, string arrays, bytes and address TTLs. Tsonic
 constructs the record copies. The target converts Promises to tasks.
 

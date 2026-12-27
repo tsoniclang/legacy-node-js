@@ -241,13 +241,6 @@
         "requires": "nothing",
         "inputs": [{}]
     },
-    "readCaaRecord": {
-        "fails": false,
-        "reenters": false,
-        "thread": "program",
-        "requires": "nothing",
-        "inputs": [{}]
-    },
     "readAnyCaaRecord": {
         "fails": false,
         "reenters": false,

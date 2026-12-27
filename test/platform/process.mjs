@@ -1,145 +1,109 @@
-import assert from "node:assert/strict";
-import { once } from "node:events";
-import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { onBeforeExitNative, onUncaughtNative, onOutputResize, onUnhandledNative, onWarningNative } from "../../src/process.mjs";
-import { killProcess, onInputError, onOutputDrain, onOutputError, setUserId, writeUmask } from "../../src/process/native.mjs";
-import { spawnProcess } from "../../src/child_process/bindings.mjs";
-import { createBroadcastChannel, channelClose, channelPost, createMessageChannel, createWorker, postWorkerMessage,
-    onChannelMessage, onPortMessage, onWorkerMessage, parentPortHandle, portPostMessage, workerDataPayload,
-    onChannelMessageError, onPortMessageError, onWorkerMessageError, portClose } from "../../src/worker_threads/platform.mjs";
+// Check the Node interface and status through an installed client.
+const imports = 'import { exitCode, setExitCode, stdout } from "node:process";';
+const line = "0123456789abcdef".repeat(32) + "\n";
+const count = 512;
 
-const bytes = Buffer.from([0, 1, 2, 3, 0]).subarray(1, 4);
-function checkBytes(data) {
-    assert.deepEqual(data, new Uint8Array([1, 2, 3]));
-    assert.equal(data.buffer.byteLength, data.byteLength);
+function status(body, options = {}) {
+    const extra = options.wait ? 'import { readFile } from "node:fs/promises";' : "";
+    const main = options.wait ? "async function main(): Task<void>" : "function main(): void";
+    return { code: 3, expected: "", ...options, source: `${imports}
+${extra}
+export ${main} {
+    if (exitCode() !== null) throw new Error("initial status");
+    setExitCode(3);
+    if ((exitCode() ?? 0) !== 3) throw new Error("read status");
+    ${body}
+}
+` };
 }
 
-if (isMainThread) {
-    const calls = [];
-    const remove = [
-        onInputError(error => calls.push(error.message)),
-        onOutputError(false, error => calls.push(error.message)),
-        onOutputResize(false, () => calls.push("resize")),
-        onOutputDrain(false, () => calls.push("drain")),
-        onUnhandledNative(reason => calls.push(reason)),
-        onUncaughtNative((message, code) => calls.push([message, code])),
-        onBeforeExitNative(() => assert.fail("beforeExit after removal")),
-        onWarningNative(() => assert.fail("warning after removal")),
-    ];
-    process.stdin.emit("error", new Error("read error"));
-    process.stdout.emit("error", new Error("write error"));
-    process.stdout.emit("resize");
-    process.stdout.emit("drain");
-    process.emit("unhandledRejection", new Error("rejected"), Promise.resolve());
-    for (const value of ["text", { message: "reason" }, null, 5]) {
-        process.emit("unhandledRejection", value, Promise.resolve());
+export const processCases = new Map([
+    ["process/status-end.ts", status("")],
+    ["process/status-exit.ts", {
+        source: `import { abort, argv, exit, onExit, stdin } from "node:process";
+export function main(): void {
+    const args = argv();
+    if (args.count === 3 && args[2] === "abort") abort();
+    if (args.count === 3 && args[2] === "raw") {
+        const input = stdin();
+        input.setRawMode(true);
+        if (!input.isRaw()) throw new Error("stdin mode");
+        exit(0);
     }
-    process.stdin.emit("error", "read text");
-    process.stdout.emit("error", "write text");
-    process.emit("uncaughtException", new Error("ordinary"));
-    process.emit("uncaughtException", { code: "EPIPE", message: "closed" });
-    remove.forEach(close => close());
-    assert.deepEqual(calls, ["read error", "write error", "resize", "drain", "rejected",
-        "text", "reason", "null", "5", "read text", "write text", ["ordinary", ""], ["closed", "EPIPE"]]);
-
-    const warnings = [];
-    const stopWarnings = onWarningNative((error, name) => warnings.push([error.message, name]));
-    process.emit("warning", "plain text");
-    const anonymous = new Error("unnamed");
-    anonymous.name = "";
-    process.emit("warning", anonymous);
-    stopWarnings();
-    assert.deepEqual(warnings, [["plain text", "Error"], ["unnamed", "Warning"]]);
-
-    const child = spawnProcess(process.execPath, { data: ["--version"], start: 0, count: 1 }, {
-        cwd: null, env: null, stdin: "ignore", stdout: "ignore", stderr: "ignore",
-        shell: null, timeout: null, maxBuffer: null, killSignal: null,
-        windowsHide: null, windowsVerbatimArguments: null, detached: null
-    });
-    await once(child.child, "spawn");
-    child.child.emit("error", new Error("after spawn"));
-    assert.deepEqual(await child.completion, { exitCode: 0, signal: null });
-
-    const { handle } = createWorker(new URL(import.meta.url), {
-        env: null, stdin: null, stdout: null, stderr: null, name: null,
-        maxOldGenerationSizeMb: null, maxYoungGenerationSizeMb: null, codeRangeSizeMb: null, stackSizeMb: null,
-    }, null, null, bytes);
-    const received = [];
-    const stop = onWorkerMessage(handle, (data, ports) => {
-        if (typeof data === "string") received.push(data);
-        else {
-            checkBytes(data);
-            received.push("bytes");
-        }
-        assert.equal(ports.length, 1);
-        portClose(ports[0]);
-    });
-    postWorkerMessage(handle, bytes, null);
-    handle.worker.postMessage("start");
-    const exited = once(handle.worker, "exit");
-    const { port1, port2 } = createMessageChannel();
-    const broadcast = createBroadcastChannel("message-errors-" + process.pid);
-    const subscriber = createBroadcastChannel(broadcast.channel.name);
-    const delivery = once(subscriber.channel, "message");
-    channelPost(broadcast, bytes);
-    const [event] = await delivery;
-    checkBytes(event.data);
-    channelClose(subscriber);
-    const messages = [];
-    const report = error => messages.push(error.message);
-    const detach = [onWorkerMessageError(handle, report), onPortMessageError(port1, report),
-        onChannelMessageError(broadcast, report)];
-    handle.worker.emit("messageerror", new Error("worker"));
-    port1.port.emit("messageerror", new Error("port"));
-    broadcast.channel.dispatchEvent(new MessageEvent("messageerror", { data: new Error("broadcast") }));
-    detach.forEach(close => close());
-    assert.throws(() => portPostMessage(port1, "self", port1), /transfer|clone/i);
-    const input = [];
-    const observers = [
-        onPortMessage(port1, data => { input.push(data); portClose(port1); }),
-        onPortMessage(port1, () => assert.fail("closed port")),
-        onChannelMessage(broadcast, data => { input.push(data); channelClose(broadcast); }),
-        onChannelMessage(broadcast, () => assert.fail("closed channel"))
-    ];
-    for (const target of [port1.port, broadcast.channel]) {
-        target.dispatchEvent(new MessageEvent("message", { data: 42 }));
-        target.dispatchEvent(new MessageEvent("message", { data: "accepted" }));
+    if (args.count === 3 && args[2] === "nested") {
+        onExit((code: int32): void => {
+            const input = stdin();
+            input.setRawMode(true);
+            if (!input.isRaw()) throw new Error("nested stdin mode");
+            exit(0);
+        });
     }
-    assert.deepEqual(input, ["accepted", "accepted"]);
-    observers.forEach(close => close());
-    portClose(port2);
-    assert.deepEqual(messages, ["worker", "port", "broadcast"]);
-    assert.deepEqual(await exited, [0]);
-    stop();
-    assert.deepEqual(received, ["bytes", "connected"]);
-} else {
-    assert.throws(() => writeUmask(0), /^Error: ERR_WORKER_UNSUPPORTED_OPERATION:/);
-    checkBytes(workerData);
-    const copy = workerDataPayload();
-    copy[0] = 99;
-    assert.deepEqual(workerDataPayload(), new Uint8Array([1, 2, 3]));
-    const port = parentPortHandle();
-    const remove = onPortMessage(port, value => {
-        if (typeof value !== "string") {
-            checkBytes(value);
-            const pair = createMessageChannel();
-            portPostMessage(port, bytes, pair.port1);
-            portClose(pair.port2);
-            return;
-        }
-        assert.equal(value, "start");
-        parentPort.postMessage(42);
-        const { port1, port2 } = createMessageChannel();
-        portPostMessage(port, "connected", port1);
-        assert.equal(port1.closed, true);
-        portClose(port2);
-        remove();
-        portClose(port);
-    });
-    assert.throws(() => process.setuid(process.getuid()), { code: "ERR_WORKER_UNSUPPORTED_OPERATION" });
-    assert.throws(() => setUserId(0, false, process.getuid(), ""), /^Error: ERR_WORKER_UNSUPPORTED_OPERATION:/);
+    exit(4);
 }
-
-if (process.platform === "linux") {
-    assert.throws(() => killProcess(2147483647, 0), /^Error: ESRCH:/);
+`,
+        expected: "", code: 4
+    }],
+    ["process/status-wait.ts", status(`const data = await readFile("src/main.ts");
+    if (data.count === 0 || (exitCode() ?? 0) !== 3) throw new Error("after wait");`, { wait: true })],
+    ["process/status-throw.ts", status('throw new Error("uncaught after 3");',
+        { code: 1, error: "uncaught after 3" })],
+    ["process/status-clear.ts", status(`setExitCode(null);
+    if (exitCode() !== null) throw new Error("clear status");`, { code: 0 })],
+    ["process/status-pipe.ts", status(`const out = stdout();
+    for (let n: int32 = 0; n < ${count}; n++) out.write(${JSON.stringify(line)});`,
+        { expected: line.repeat(count) })],
+    ["process/host.ts", {
+        source: `import { argv, execArgv, execPath, cwd, chdir, environment, pid, ppid, platform, arch,
+    title, setTitle, uptime, hrtime, cpuUsage, threadCpuUsage, memoryUsage, resourceUsage,
+    constrainedMemory, availableMemory, getuid, geteuid, getgid, getegid, getgroups, umask,
+    kill, setuid, setgid } from "node:process";
+export function main(): void {
+    if (argv().count < 2 || execArgv().count !== 0 || execPath().isEmpty) throw new Error("arguments");
+    if (pid() <= 0 || ppid() <= 0 || platform() !== "${process.platform}" || arch() !== "${process.arch}") throw new Error("system");
+    if (getuid() !== ${process.getuid()} || geteuid() !== ${process.geteuid()} ||
+        getgid() !== ${process.getgid()} || getegid() !== ${process.getegid()}) throw new Error("account");
+    const groups = getgroups();
+    if (groups.count !== ${process.getgroups().length}) throw new Error("groups");
+    ${process.getgroups().map((id, i) => `if (groups[${i}] !== ${id}) throw new Error("group ${i}");`).join("\n    ")}
+    const mask = umask();
+    if (umask(63) !== mask || umask() !== 63 || umask(mask) !== 63) throw new Error("mask");
+    const vars = environment();
+    vars.set("TSONIC_LOCAL_TEST", "x=y é");
+    let found = false;
+    for (const name of vars.names()) if (name === "TSONIC_LOCAL_TEST") found = true;
+    if (!found || (vars.get("TSONIC_LOCAL_TEST") ?? "") !== "x=y é") throw new Error("setting");
+    vars.unset("TSONIC_LOCAL_TEST");
+    if (vars.has("TSONIC_LOCAL_TEST")) throw new Error("unset");
+    setTitle("run");
+    if (title() !== "run") throw new Error("title");
+    const folder = cwd();
+    chdir("src");
+    if (cwd() !== folder + "/src") throw new Error("chdir");
+    chdir(folder);
+    try { chdir("missing-directory"); throw new Error("missing"); }
+    catch (error) { if (!error.message.startsWith("ENOENT:")) throw move(error); }
+    const start = hrtime();
+    const cpu = cpuUsage(cpuUsage());
+    const thread = threadCpuUsage(threadCpuUsage());
+    if (cpu.user < 0 || cpu.system < 0 || thread.user < 0 || thread.system < 0) throw new Error("CPU");
+    if (resourceUsage().maxRSS <= 0 || memoryUsage().rss <= 0 || availableMemory() <= 0 || constrainedMemory() < 0) throw new Error("memory");
+    if (uptime() < 0 || hrtime() < start) throw new Error("time");
+    try { kill(pid(), "fake"); throw new Error("signal"); }
+    catch (error) { if (!error.message.startsWith("ERR_UNKNOWN_SIGNAL:")) throw move(error); }
+    try { setuid("tsonic-absent-account-name-for-process-test"); throw new Error("user"); }
+    catch (error) { if (!error.message.startsWith("ERR_UNKNOWN_CREDENTIAL:")) throw move(error); }
+    try { setgid("tsonic-absent-account-name-for-process-test"); throw new Error("group"); }
+    catch (error) { if (!error.message.startsWith("ERR_UNKNOWN_CREDENTIAL:")) throw move(error); }
 }
+`,
+        expected: ""
+    }],
+    ["process/interface.ts", {
+        source: `import { version, versions, release, stdout } from "node:process";
+export function main(): void {
+    stdout().write(version() + "\\n" + (versions().get("node") ?? "") + "\\n" + release() + "\\n");
+}
+`,
+        expected: [process.version, process.versions.node, process.release.name, ""].join("\n")
+    }]
+]);

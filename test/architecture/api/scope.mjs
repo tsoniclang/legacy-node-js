@@ -1,12 +1,12 @@
 // Compares the signatures in docs/scope.md with the exports in src, for each module and in both directions.
-//   node test/contract/scope.mjs
+//   node test/architecture/api/scope.mjs
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const provider = resolve(process.env.TSONIC_PROVIDER ?? root);
 const installed = JSON.parse(readFileSync(join(provider, "tsonic.json"), "utf8"));
 assert.equal(installed.name, "node:");

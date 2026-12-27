@@ -7,8 +7,9 @@ Product tree:
     src/process/environment.ts           nullable environment snapshot shared with child_process
     src/worker_threads/native.ts          private handle and record types
     src/worker_threads/native.rules.json  handle identities
-    src/worker_threads.mjs                platform operations and typed message delivery
-    src/worker_threads.rules.json         input, callback and failure facts
+    src/worker_threads/platform.ts        provider functions
+    src/worker_threads/platform.mjs                platform operations and typed message delivery
+    src/worker_threads/platform.rules.json         input, callback and failure facts
     contract/cases/worker_threads/               installed clients, including a compiled worker
 
 The options and native modules are private. Use the existing stream adapters and EventSubscription directly.
@@ -93,10 +94,22 @@ export function workerData(): string | uint8[] | null;
 
 ### JavaScript implementation
 
+The JavaScript adapter is `src/worker_threads/platform.ts` with a native
+file and rules beside it. The public module imports these functions.
+Pin the public wrappers, worker options and records on the other target.
+Keep the private handle declarations with their provider. Use `argv()[1]`
+for a test that launches another invocation of the same entry. The V8
+limit check belongs to `test/platform/worker-limits.ts`. The common
+programs exercise each field, explicit waits and worker communication.
+
 The reader omits WorkerOptions and describes untyped messages. The native file passes
 typed options to Worker, reads the three stream handles at construction and returns
 the effective resource limits by value. Node clones the borrowed message or worker
-data while the call is active. Tsonic passes through text and byte lists directly.
+data while the call is active. Node clones the entire underlying buffer.
+Before starting a worker or posting to a worker, port or broadcast channel,
+copy a partial byte view into an array of exactly its visible length.
+This excludes storage from a pool or spare list capacity. Pass through
+text and byte arrays that already cover their buffer.
 The event callback owns its message and its list of transferred endpoints. Each
 additional owner receives separate bytes. A private symbol on the native endpoint identifies its one handle.
 Every alias reads the same close and transfer state. A single native close
@@ -114,7 +127,7 @@ a port without exposing a getter. Clients cannot supply that input.
 
 ### Behavior and contract
 
-- A worker entry is a JavaScript module file path passed to `new Worker(filename, options)`. It is not a built-in Tsonic thread and not an `eval` code string. The language's own threads do not replace worker JS entry files; this module loads a real JS entry file, as Node does. `filename` is absolute or relative to the current working directory; a missing or unreadable file is reported through `onError` with the platform code (and then the exit event), not thrown from `new Worker`. `new Worker` creates the worker only when called. `options.eval` is omitted, not simulated.
+- On JavaScript a worker entry is a JavaScript module file path passed to `new Worker(filename, options)`. It is not a built-in Tsonic thread and not an `eval` code string. The language's own threads do not replace worker JS entry files; this module loads a real JS entry file, as Node does. `filename` is absolute or relative to the current working directory; a missing or unreadable file is reported through `onError` with the platform code (and then the exit event), not thrown from `new Worker`. `new Worker` creates the worker only when called. `options.eval` is omitted, not simulated.
 - `isMainThread()` and `threadId()` are functions because their values exist only at run time; `isMainThread()` is true on the first thread and false in a worker. `parentPort()` is the worker's message port and `null` on the first thread. `workerData()` reads the typed data given to this worker and returns text, owned bytes or `null`. Nothing runs at import.
 - `WorkerOptions` arrays and bytes are borrowed until construction returns (`execArgv`, `argv`, `workerData`); `env` is a text map copied at call time, `null` inherits the current environment. `argv` entries are text. `name` is copied text or `null`. `resourceLimits` fields are optional (`uint32 | null`, null means Node's default). Node flag text in `execArgv` is validated by Node and its code is preserved. `stdin`/`stdout`/`stderr` are `boolean | null`; null uses Node's default. `resourceLimits()` returns a copied `ResourceLimits` of the worker's effective limits, so changing it does not change the worker; `threadName()` returns the configured name or `null`.
 - The value in workerData is either text, independent bytes or null. Both non-null forms are delivered by value.
@@ -167,15 +180,56 @@ An accepted Node worker termination resolves on exit or immediately
 after exit. The wrapper rejects a repeated outstanding termination
 before calling Node. Exiting with a nonzero status still resolves.
 
+The event transport owns each port and broadcast subscription. Use
+EventTarget registration for message events, so the transferred ports
+are available and registration does not start a stopped message port.
+Subscription close releases its callback once. Final port close or
+the explicit close of a broadcast channel ends remaining callbacks.
+A subscription made after the source has closed ends immediately.
+Check captured owners before and after closing both subscriptions
+and sources.
+
+### Closing peers
+
+A send to a peer which just closed does not raise a message error.
+A send through a handle already marked closed fails. Dispatch every
+received message before the worker exit event. The common final client
+checks a burst of 1,000 messages, a worker that leaves its input unread
+and sending just after peer close. The client also answers each of 100
+ordered messages from an exiting worker and a closed channel peer.
+A post before listener registration must preserve queued input. Verify
+the full message counts at exit and at port close. On transfer, preserve
+accepted messages and attached ports in order, including a partial large
+write and input queued before a listener starts. A frame in delivery
+stays with its current listener.
+On macOS a sender that needs a port delivered before it exits must wait for an answer, since the system can drop a port still in transit at process exit.
+
+A broadcast reaches only channels in the same process. Mojo runs each
+worker in a separate process. Use a port for portable worker delivery.
+On Mojo `ref()` and `unref()` do nothing. A worker alone never keeps
+the program running.
+
+### Worker input
+
+When requested, the parent owns the input pipe to this worker. Calling
+`end()` delivers EOF to the child. This pipe is never a process-wide
+standard stream. Keep the shared output readers separate from that
+owned input.
+
 ### Files of worker_threads
 
+- `contract/cases/worker_threads/channel-release.out`, `contract/cases/worker_threads/channel-release.ts`
+- `contract/cases/worker_threads/port-release.out`, `contract/cases/worker_threads/port-release.ts`
 - `contract/cases/worker_threads/broadcast.out`, `contract/cases/worker_threads/broadcast.ts`
 - `contract/cases/worker_threads/channel.out`, `contract/cases/worker_threads/channel.ts`
+- `contract/cases/worker_threads/final.out`, `contract/cases/worker_threads/final.ts`
 - `contract/cases/worker_threads/exit.out`, `contract/cases/worker_threads/exit.ts`
 - `contract/cases/worker_threads/isolation.out`, `contract/cases/worker_threads/isolation.ts`
 - `contract/cases/worker_threads/limits.out`, `contract/cases/worker_threads/limits.ts`
 - `contract/cases/worker_threads/live.out`, `contract/cases/worker_threads/live.ts`
+- `contract/cases/worker_threads/transfer-buffer.out`, `contract/cases/worker_threads/transfer-buffer.ts`
 - `contract/cases/worker_threads/transfer.out`, `contract/cases/worker_threads/transfer.ts`
-- `src/worker_threads.mjs`, `src/worker_threads.rules.json`, `src/worker_threads.ts`
+- `src/worker_threads.ts`
+- `src/worker_threads/platform.mjs`, `src/worker_threads/platform.rules.json`, `src/worker_threads/platform.ts`
 - `src/worker_threads/native.rules.json`, `src/worker_threads/native.ts`
 - `src/worker_threads/options.ts`

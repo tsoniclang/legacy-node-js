@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | `node-js` | JavaScript | Node | this repository, built |
 | `node-cil` | .NET, NativeAOT | `System.IO` and the other libraries of .NET | later |
-| `node-mojo` | Mojo | native modules and the system libraries | partial |
+| `node-mojo` | Mojo | native modules and the system libraries | Linux x86-64 |
 
 The rules of the language for such libraries are in [part 16 of the design of the compiler](https://github.com/tsoniclang/tsonic/blob/main/spec/current/lld/16-our-libraries.md). A missing installed `node:` library is LINK07 on every target. See the [module inventory](HLD.md).
 
@@ -14,14 +14,16 @@ The rules of the language for such libraries are in [part 16 of the design of th
 
 **Form:** the modules, exports, types and rules that a program can see. It is common to all libraries, subject to F5. **Code:** what stands in the bodies. It is written for each platform.
 
-    // node-js/src/crypto.ts                                // node-cil/src/crypto.ts, later
-    import { randomUUID as nodeRandomUUID } from "crypto";   import { Guid } from "System";
+For example, `node:crypto` exports `randomUUID(): string` on both JavaScript
+and Mojo. The shared `src/crypto.ts` calls `uuidText`. On JavaScript
+`src/crypto/native.ts` calls Node's `randomUUID` as `hostRandomUUID`.
+On Mojo that private file declares the operation for the native provider.
 
-    export function randomUUID(): string {                  export function randomUUID(): string {
-        return nodeRandomUUID();                                return Guid.NewGuid().ToString("D");
-    }                                                       }
-
-The platform implementation must match the Node result. For example, `existsSync` returns false for a link whose target is missing. Each library passes the same cases.
+Public names, signatures and the purpose of each operation are common.
+Numeric limits, numeric edge cases and text indexing follow the host.
+In particular, a native integer stays an integer all the way to a native
+system call. A target documents its differences from JavaScript.
+Protocols still use the units and formats specified by the protocol. For example, `existsSync` returns false for a link whose target is missing. Each library passes the same cases.
 
 | Rule | |
 | --- | --- |
@@ -45,12 +47,12 @@ The test column names installed clients, grouped by module.
 | Layer | Module | Owns | May import | Folders | Public entries | Part | Tests |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | values | assert | Assertions and expected failures | — | `src`, `src/assert` | `src/assert.ts`, `src/assert/strict.ts` | `docs/host/assert.md` | `contract/cases/assert` |
-| values | buffer | Byte text conversion and encoding names | — | `src`, `src/buffer` | `src/buffer.ts` | `docs/io/buffer.md` | `contract/cases/buffer` |
+| values | buffer | Byte text conversion and encoding names | — | `src`, `src/buffer`, `src/text` | `src/buffer.ts` | `docs/io/buffer.md` | `contract/cases/buffer` |
 | values | dns | Name lookup and DNS records | — | `src`, `src/dns` | `src/dns.ts`, `src/dns/promises.ts` | `docs/net/dns.md` | `contract/cases/dns` |
 | values | os | Host information and constant records | — | `src`, `src/os` | `src/os.ts` | `docs/host/os.md` | `contract/cases/os` |
 | values | path | Platform, POSIX and Windows paths | — | `src`, `src/path` | `src/path.ts`, `src/path/posix.ts`, `src/path/win32.ts` | `docs/host/path.md` | `contract/cases/path` |
 | values | string_decoder | Incremental decoding of byte chunks | — | `src` | `src/string_decoder.ts` | `docs/io/string_decoder.md` | `contract/cases/string_decoder` |
-| values | timers | Timer lifetimes and delayed completion | — | `src`, `src/timers` | `src/timers.ts`, `src/timers/promises.ts` | `docs/io/timers.md` | `contract/cases/timers` |
+| delivery | timers | Timer lifetimes and delayed completion | events | `src`, `src/timers` | `src/timers.ts`, `src/timers/promises.ts` | `docs/io/timers.md` | `contract/cases/timers` |
 | delivery | events | Subscriptions, waiter notifications and listener failures | — | `src`, `src/events` | `src/events.ts` | `docs/io/events.md` | `contract/cases/events` |
 | delivery | stream | Byte flow, backpressure and stream shutdown | events, string_decoder | `src`, `src/stream`, `src/stream/transform` | `src/stream.ts`, `src/stream/consumers.ts`, `src/stream/promises.ts` | `docs/io/stream.md` | `contract/cases/stream` |
 | services | process | Environment, process state and standard streams | events, stream | `src`, `src/process` | `src/process.ts` | `docs/host/process.md` | `contract/cases/process` |
@@ -63,18 +65,19 @@ The test column names installed clients, grouped by module.
 | services | console | Console formatting, groups and output | process, stream, util | `src`, `src/console` | `src/console.ts` | `docs/host/console.md` | `contract/cases/console` |
 | services | perf_hooks | Performance records, timing and observers | events | `src`, `src/perf_hooks` | `src/perf_hooks.ts` | `docs/host/perf_hooks.md` | `contract/cases/perf_hooks` |
 | services | crypto | Hash, signature, cipher and random operations | buffer, events | `src`, `src/crypto` | `src/crypto.ts` | `docs/host/crypto.md` | `contract/cases/crypto` |
-| services | zlib | Compression and decompression | events, stream | `src` | `src/zlib.ts` | `docs/io/zlib.md` | `contract/cases/zlib` |
+| services | zlib | Compression and decompression | events, stream | `src`, `src/zlib` | `src/zlib.ts` | `docs/io/zlib.md` | `contract/cases/zlib` |
 | services | url | URL parsing and query parameters | events | `src`, `src/url` | `src/url.ts` | `docs/host/url.md` | `contract/cases/url` |
 | services | querystring | Legacy query parsing and serialization | url | `src`, `src/querystring` | `src/querystring.ts` | `docs/host/querystring.md` | `contract/cases/querystring` |
 | network | net | Socket addresses, TCP and local sockets | events, stream | `src`, `src/net` | `src/net.ts` | `docs/net/net.md` | `contract/cases/net` |
 | network | dgram | Datagram sockets and multicast | buffer, events, net | `src`, `src/dgram` | `src/dgram.ts` | `docs/net/dgram.md` | `contract/cases/dgram` |
 | network | tls | Secure socket and handshake options | events, net, stream | `src`, `src/tls` | `src/tls.ts` | `docs/net/tls.md` | `contract/cases/tls` |
-| network | http | HTTP requests, responses and servers | events, net, stream, string_decoder | `src`, `src/http` | `src/http.ts` | `docs/net/http.md` | `contract/cases/http` |
+| network | http | HTTP requests, responses and servers | events, net, stream, string_decoder | `src`, `src/http`, `src/network` | `src/http.ts` | `docs/net/http.md` | `contract/cases/http` |
 | network | http2 | HTTP/2 sessions and streams | events, http, net, stream, string_decoder, tls | `src`, `src/http2` | `src/http2.ts` | `docs/net/http2.md` | `contract/cases/http2` |
 | network | https | HTTP requests and servers over TLS | events, http, net, stream, tls | `src`, `src/https` | `src/https.ts` | `docs/net/https.md` | `contract/cases/https` |
 | tests | contract | Package structure, signatures and checked client uses | — | `test/contract` | — | `docs/design.md` | `test/contract` |
 | tests | support | Installed builds, fixtures and Node controls | contract | `test/support` | — | `docs/design.md` | `test/support` |
-| tests | platform | Native event ordering and resource lifetime | child_process, dgram, events, fs, http, http2, net, process, stream, tls, worker_threads, zlib | `test/platform` | — | `docs/design.md` | `test/platform` |
+| tests | platform | Native event ordering and resource lifetime | child_process, dgram, events, fs, http, http2, net, process, readline, stream, timers, tls, worker_threads, zlib | `test/platform` | — | `docs/design.md` | `test/platform` |
+| tests | cost | Paired measurements | — | `test/cost` | — | `docs/design.md` | `test/cost` |
 
 ### Structure check
 
@@ -84,6 +87,22 @@ directions, including clients, rules, native files and outputs. No
 file has two owners. Compare all package imports and re-exports against
 the allowed module edges. Reject cycles, including cycles in the map.
 The public entries must be exactly the files outside the private list.
+
+Use the shared `test/contract/{structure,mojo,retention}.mjs` from
+globals-js. The platform check verifies all three files at the same
+revision. Run the checker with the optional absolute path of a Mojo
+provider to check its module map and physical limits. Read the
+TypeScript parser from `TSONIC_ROOT` or the sibling compiler checkout.
+Exclude the receiver from the input count. For Mojo native operations
+also exclude the loop and state supplied by the compiler. For each owned callback input in
+a native declaration, follow the implementation through named helpers
+to `keep` or `subscribe`. Include function aliases and nullable callbacks.
+Owned callback aliases must be declared locally. The check rejects
+imported names used in that position unless the source explicitly
+declares a class. The only exceptions permitted are calls that use the function only
+synchronously, identified by file, declaration and input position with
+a reason. Fail a stale exception. The installed lifetime checks also
+exercise release of real captured values.
 
 Use the limits in [the high-level design](HLD.md). The folder count
 groups companions by stem, including diagnostic expectations. Give
@@ -96,6 +115,31 @@ stand under `contract/cases`. Their module name matches the map.
 
 Only the public module folder `src` has a higher limit, 28 units.
 The import name of each public Node module determines its path.
+
+Keep helpers and test programs within the same limits. Separate
+independent scenarios into named functions while keeping each public
+call in the installed client. Put fields that form one option set into
+a private typed record for the native call. Keep slices separate and
+leave ownership and invocation facts on the individual callback inputs.
+Each larger public signature below has a fixed order in the common form.
+An unused exception fails the check.
+
+### Fixed inputs
+
+| File | Function | Inputs | Reason |
+| --- | --- | ---: | --- |
+| `src/child_process.ts` | `SpawnSyncResult.constructor` | 6 | The common spawn result takes all six public output fields. |
+| `src/dns/records.ts` | `NaptrRecord.constructor` | 6 | The public constructor takes the six NAPTR fields. |
+| `src/dns/records.ts` | `SoaRecord.constructor` | 7 | The public constructor takes the seven SOA fields. |
+| `src/dns/records.ts` | `AnyNaptrRecord.constructor` | 6 | The tagged NAPTR result has the same six public inputs. |
+| `src/dns/records.ts` | `AnySoaRecord.constructor` | 7 | The tagged SOA result has the same seven public inputs. |
+| `src/fs/stats.ts` | `Dirent.constructor` | 9 | The public entry takes both names and seven kind flags. |
+| `src/fs/stats.ts` | `StatFs.constructor` | 7 | The public snapshot requires seven file system counters. |
+| `src/os/values.ts` | `CpuInfo.constructor` | 7 | The public processor record requires the model, speed and five times. |
+| `src/os/values.ts` | `NetworkAddress.constructor` | 6 | The public address record requires all six network fields. |
+| `src/process/values.ts` | `ResourceUsage.constructor` | 16 | The public snapshot preserves the order of all resource counters. |
+| `src/tls/options.ts` | `PeerCertificate.constructor` | 6 | The public certificate snapshot takes six fields. |
+| `src/url/parts.ts` | `LegacyUrl.constructor` | 12 | The public legacy parser result exposes all twelve components in order. |
 
 ## 3. Rules for the code
 
@@ -121,7 +165,8 @@ The import name of each public Node module determines its path.
 | any number of inputs (`join`, `resolve`) | one rest parameter `...parts: Slice<string>` | preserves zero, one and many arguments |
 | a value that is known only at run time (`EOL`, `argv`, `pid`, `platform`, `sep`) | a function: `EOL()`, `argv()` | a module of Tsonic runs nothing when it is loaded |
 | `exit` in a worker ends the worker only | `exit` ends the program and can only be called on the thread on which the program began. Elsewhere it fails with `ERR_WORKER_UNSUPPORTED_OPERATION`. | the same meaning on every platform |
-| the size of a file as `number` | `int64`, up to 9007199254740991 bytes. A larger file fails with `ERR_OUT_OF_RANGE`. | Node has rounded a larger number before it gives it to us |
+| `createReadStream` accepts `highWaterMark: 0` | A supplied file read mark is at least 1. Refuse zero with `ERR_OUT_OF_RANGE` before opening. | Node 26.13.1 can leave a read waiting indefinitely or end with no bytes from a nonempty file. A file write mark of zero remains valid. |
+| the size of a file as `number` | `int64`. On JavaScript a file larger than 9007199254740991 bytes fails with `ERR_OUT_OF_RANGE`. | Node has rounded a larger number before it gives it to us |
 | the first two entries of `argv()` | the program that runs the code and the code; on a platform without that difference both are the program | |
 | `process.env.NAME` | `env(name): string \| null` | |
 | `Promise<T>` | `Task<T>` | |
@@ -140,7 +185,7 @@ The import name of each public Node module determines its path.
 | an invalid text choice without a more specific platform code | `ERR_INVALID_ARG_VALUE` |
 | a number outside of its range | `ERR_OUT_OF_RANGE` |
 
-Every other text is that of the platform, for example for `rm` of a directory without `recursive`. A library finds the code from the structured error of its platform and never from the end of a message. Pass a leading code through unchanged. Otherwise put the platform code first, as in `src/dns.mjs`.
+Every other text is that of the platform, for example for `rm` of a directory without `recursive`. A library finds the code from the structured error of its platform and never from the end of a message. Pass a leading code through unchanged. Otherwise put the platform code first, as in `src/dns/platform.mjs`.
 
 **When an error arrives.** A function that returns a `Task` never throws at the call. Every error is in the task, also for an input that is not allowed.
 
@@ -208,6 +253,65 @@ The one-argument forms of `lstatSync`, `stat` and `lstat` use `toStats` too. The
 
 ## 6. Tests
 
+### Paired measurements
+
+The shared runner lives in `test/support/pairs.mjs`. From node-js run
+`node test/support/pairs.mjs build js DIR node http web json` then
+`node test/support/pairs.mjs measure js DIR node http web json`.
+Use `mojo` and a new directory for the native build. The runner expects
+sibling provider and libs checkouts. Use `TSONIC_JS` for the JS compiler,
+and `TSONIC_MOJO_COMMAND`, `TSONIC_DRIVER` and `TSONIC_MOJO` for the
+Mojo host, installed client support and native compiler respectively.
+The handwritten Mojo controls link the system libraries on Linux
+x86-64. On macOS arm64, run inside the Pixi environment containing
+OpenSSL 3, zlib, libcurl, ICU 78, json-c and libevent 2.1. The runner
+uses its `CONDA_PREFIX/lib` for linking and the runtime search path.
+The control libraries remain test dependencies.
+
+Use the same runner with `memory` for a fill followed by a checksum.
+For ordinary 32-bit lists compare requesting space with filling it once
+in advance. Each case then writes and reads the same 4,096 elements.
+The host controls differ only in the initial fill.
+On Mojo include `pointers` to compare two growing lists that share an
+arena. Copy the arena from the package's installed client into that
+project. Each group uses one Tsonic client on its supported targets. The corresponding
+provider supplies handwritten code for that target. For every workload
+alternate the first participant, discard two warmups and measure fifteen
+pairs on one core with no competing builds by the runner. Time the batch
+inside the process, excluding compilation, setup and the control pipe.
+Check every paired result and both exit statuses. Keep every sample. Compare the best
+Tsonic time to the best handwritten time. Target 1.10 or below.
+Record reasons through 1.50. Track larger ratios as defects except for
+the documented JavaScript event dispatch and JSON reading limits.
+The JavaScript JSON reading cases have a limit of 3.0 because the typed
+reader checks duplicate names and integer spellings that the native
+parser discards. See the [JSON comparison](https://github.com/tsoniclang/libs/blob/main/json/docs/design.md#paired-measurements).
+These measurements are separate from the ordinary use and signature tests.
+
+Copy the same file as a whole and in chunks. Verify the output bytes.
+Walk a directory tree, convert UTF-8 text into a Buffer, parse an HTTPS
+URL, normalize a path, compute SHA-256 and HMAC-SHA-256, gzip a payload
+and dispatch an event to two listeners. JavaScript calls the Node APIs
+directly. A common HTTP client times a batch of small replies and a large
+reply over loopback, checking response codes and all bytes. Both servers
+keep the connection alive. The runner also measures the globals and JSON
+clients against their own providers.
+
+The JavaScript `events` comparison has a limit of 1.60. Each emission
+retains the listener snapshot under the shared state lock and unlocks
+before calling listeners. A listener can remove other listeners or drop
+the emitter without invalidating the current delivery. The handwritten
+Node control uses an ordinary listener array.
+
+The JavaScript `url` and `small` comparisons have a limit of 1.50.
+Both URL clients use the native parser. The Tsonic
+boundary checks the strings returned by the host for unpaired surrogates.
+For both HTTP payload sizes the Tsonic server checks the outgoing
+stream state and awaits completion, including failure, close and abort.
+The handwritten Node server gives the bytes to `end` and returns.
+
+### Contract checks
+
 1. **Cases.** A case is a program that prints, with its expected output beside it. Module test lists are required scenarios. The executable programs are under `contract/cases`.
 2. A case makes its files in a new folder below a folder that it is given, and leaves nothing behind.
 3. A case does not print what differs between systems: absolute paths, times, sizes of memory.
@@ -228,6 +332,8 @@ error for both `lstat` forms. Task `stat` takes no options.
 
 ### Native event checks
 
+`test/platform/callbacks.mjs` checks the shared source pin and native
+callback ownership on completion, error and cancellation.
 The platform tests use real Node handles. Deliver events at the native
 boundary when public clients cannot determine the order of a close,
 cancellation or failure. Check the error code, listener removal and
@@ -237,11 +343,15 @@ installed clients. They supply no credit for a public declaration.
 - `test/platform/network.mjs` checks pending socket connects, sends, shutdown,
   datagram waits and TLS and HTTP/2 handshakes.
 - `test/platform/http.mjs` checks timeout, abort and close delivery on
-  HTTP servers, messages, responses and requests.
-- `test/platform/streams.mjs` checks pending writes and ends, cancellation of
-  a file open, watcher cleanup, transport error selection and refusal of an unknown codec.
+  HTTP servers, messages, responses and requests. It verifies the pinned
+  [HTTP token rule](net/http.md).
+- `test/platform/streams.mjs` checks pending writes and ends, direct file opens,
+  watcher cleanup, transport error selection and refusal of an unknown codec.
+- `test/platform/fs.ts` checks on Linux that a file opened before or after
+  its caller throws leaves no descriptor behind.
 - `test/platform/process.mjs` checks standard stream events, process
-  diagnostics, unavailable worker operations and message delivery errors.
+  diagnostics, unavailable worker operations, message delivery errors
+  and the extent of cloned worker, port and broadcast bytes.
 
 The Linux runner uses `script` and `stty` for a second run of `tty/standard.ts` with all three
 descriptors attached to one 80 by 24 terminal. It checks the exact cursor
@@ -251,7 +361,8 @@ and error channels. Their input ends after any fixture bytes.
 ### Installed clients
 
 `test/support/run.mjs` owns the client list, sources, fixtures, controls and
-comparisons. By default it installs this library and uses `tsonic-js`.
+comparisons. By default it installs this library and runs `tsonic build js`.
+With `TSONIC_JS` it runs that JavaScript start file directly with `build`.
 For another target, `TSONIC_PROVIDER` names the package root to check and
 `TSONIC_DRIVER` names the module that exports
 `async runClient(folder, provider)`. Both paths passed to the driver are
@@ -260,18 +371,19 @@ them alive until the run ends. The driver installs the package and its
 declared dependencies, builds the program and runs it in that folder.
 Scratch folders are under the selected provider's `.temp`.
 
-The result has `ok`, `code`, `output` and `errors`. Output and error output
+The result has `ok`, `code`, `output` and `errors`. Once built, `command`
+contains the executable and arguments for this same installed program.
+On Linux the runner uses them to repeat the terminal and abort checks
+for each target. It passes each argument separately. Output and error output
 stay separate. A failed build has `ok: false` and `code: "build"` so it
 cannot pass a case expecting a particular exit code. Every target uses the
-same output, error, exit and cleanup checks.
+same output, error, exit and cleanup checks. On Mojo repeat the installed
+`worker_threads/final.ts` executable for a total of 200 runs. Compare
+the complete output and exit code each time.
 
-During implementation a provider keeps `test/pending.json`, an array of
-pairs of exact client path and missing dependency. The dependency names its missing module and expected unresolved operations. Only the listed client diagnostics count as a pending result. Validate names against the
-whole inventory, including generated clients, even on a focused run.
-Duplicates, unknown paths and empty reasons fail. Attempt each selected
-client, including the listed ones. A listed success or an unlisted failure
-fails the check. Count pending clients separately and show their dependency.
-They grant no scope exception. The completed provider has no pending clients.
+Check the generated and on-disk names together. Each client name must be
+unique. Reject unknown names in a focused run. Every selected client must
+pass all checks on the chosen provider.
 
 | Additional installed clients under `contract/cases` | Checks |
 | --- | --- |
@@ -299,7 +411,17 @@ from the checked client. Other declarations require client uses. The
 closed bodies establish reachability. Ordinary, limit and error cases
 still have to run.
 
-Once per full JavaScript run, `test/support/run.mjs` supplies the exact client
+Run the provider's installed `test/platform/numbers.ts` with `--platform`.
+The same option runs two generated supplementary suffix comparisons in
+`test/support/paths.mjs`. On both path syntaxes JavaScript uses Node's
+UTF-16 control and Mojo applies its UTF-8 length rule. The shared path
+clients still cover all paths and all suffixes with common units. Each
+platform case must pass. Keep JavaScript-specific limits on file positions, modes,
+random and derived lengths, and the Node overflow warning on that side.
+Require its output and warning checks separately. No platform-only
+client receives common declaration credit.
+
+Once per full provider run, `test/support/run.mjs` supplies the exact client
 sources, including generated programs, to the test reader in
 `tsonic-js/test/support/uses.mjs`. `TSONIC_USES` may name another copy of
 this script. `TSONIC_ROOT` names the compiler checkout. Without these
@@ -307,13 +429,15 @@ overrides both projects are siblings of this package. The reader uses the Tsonic
 selected calls, fields and constants. `test/contract/scope.mjs` matches each by
 declaring module and source offset. An interface call uses the source offset of the interface name
 and the ordered slot. A target that the compiler cannot identify counts for
-no declaration. No target-specific provider repeats this check.
+no declaration. Compile the sources against the common form for this count
+so an export keeps the same identity across targets. Count a source
+only when it built, ran and passed against this provider, including
+all output and process checks. Report the count and identify every
+declaration without a use. Each public declaration must be reached.
 
-`test/contract/uncovered.json` lists outstanding signatures by defining file.
-Reject missing, duplicate, stale or already covered entries. Report
-covered and outstanding totals independently of client execution results.
-Each completed group removes its outstanding entries. The completed
-suite leaves the list empty.
+Require an exact match of signatures in both directions, including
+aliases, interface clauses in class headings and field order. Reject
+any extra or missing signature.
 
 ## 7. Module boundaries
 
@@ -351,7 +475,7 @@ operation. Apply these rules to every matching signature and callback.
 
 | Signature | JavaScript implementation and verification |
 | --- | --- |
-| `Task<R>` | Return a Promise. The target performs conversion in both directions and observes late rejections. Validate inside the task. A task close ends its wait. To cancel work use an owned guard whose drop aborts it. Hand off that guard with a live result. Test closing before and after settlement, including a late handle and a late error. |
+| `Task<R>` | Return a native Promise. Validate inside the task. The caller awaits it, hands it on or uses a statement for background work. A rejection from background work follows Node's unhandled rejection rules. If the caller leaves by an error, the work continues and the target releases a late owned result. Use explicit close or abort to stop an operation. |
 | Byte arrays and slices | The target passes Uint8Array, including Buffer. Read a lent slice only until return. Retain only owned input. Transfer the result permanently. Never give away storage that a pool will overwrite. |
 | Other values | A nonbyte slice has data, start and count. A 64-bit integer is a bigint. Map absence to null. |
 | `AsyncSequence<T>` | A native async iterable yields one item per request. Early close calls return once. An outstanding read can defer completion. Use a drop guard to destroy a stream when immediate cancellation is promised. |
@@ -370,13 +494,21 @@ one source file for those types. Other platforms can compare that file
 byte for byte. The public module re-exports the type from its private file.
 No host import, native declaration or host-only field belongs there.
 
+A shared binding has a separate role. It specifies an opaque handle
+or a host operation and its rules. For example, `src/events/wake.ts`
+gives both providers the same `NativeSignal` declarations, wait
+ownership and native rules. Each supplies its own implementation of
+`nativeSignal`, `nativeWait` and `nativeWake`.
+
 | Source | Contents |
 | --- | --- |
+| src/events.ts | Event dispatch and subscriptions |
+| src/http/headers.ts, src/http/options.ts, src/https/options.ts | Public header values and request and server settings |
 | src/fs/stats.ts | Stats, StatFs and Dirent |
 | src/fs/options.ts | File, directory, stream and watch options |
 | src/os/values.ts | CPU, network, user and constant snapshots |
 | src/path/parts.ts | The single ParsedPath used by all three path modules |
-| src/process/values.ts | Process snapshots, integral conversions and environment validation |
+| src/process/values.ts | Process snapshots and environment validation |
 | src/url/parts.ts | QueryEntry, LegacyUrl and HttpUrlOptions |
 | src/querystring/options.ts | ParseOptions and StringifyOptions |
 
@@ -396,12 +528,16 @@ Only a class with no public construction path uses a private constructor.
 
 ### Files of contract
 
+- `test/contract/mojo.mjs`
+- `test/contract/retention.mjs`
 - `test/contract/scope.mjs`
 - `test/contract/structure.mjs`
-- `test/contract/uncovered.json`
 
 ### Files of support
 
+- `test/support/pairs.mjs`
+- `test/support/prepare.mjs`
+- `test/support/exchange.mjs`
 - `test/support/dns.mjs`
 - `test/support/echo.mjs`
 - `test/support/os.mjs`
@@ -412,7 +548,18 @@ Only a class with no public construction path uses a private constructor.
 
 ### Files of platform
 
+- `test/platform/fs.ts`, `test/platform/fs.out`
+- `test/platform/worker-limits.ts`, `test/platform/worker-limits.out`
 - `test/platform/http.mjs`
+- `test/platform/callbacks.mjs`
+- `test/platform/numbers.ts`, `test/platform/numbers.out`, `test/platform/numbers.warnings`
 - `test/platform/network.mjs`
 - `test/platform/process.mjs`
 - `test/platform/streams.mjs`
+
+### Files of cost
+
+- `test/cost/node.ts`
+- `test/cost/node.mjs`
+- `test/cost/http.ts`
+- `test/cost/http.mjs`

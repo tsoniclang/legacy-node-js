@@ -1,13 +1,26 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { Readable, Writable } from "node:stream";
+import { errorMonitor, once } from "node:events";
+import { Readable, Writable, getDefaultHighWaterMark, setDefaultHighWaterMark } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { hostAdopt, hostClose, hostEnd, hostWrite, hostTake, hostWait, hostPause, hostEnded } from "../../src/stream/platform.mjs";
+import { hostGetDefaultHighWaterMark, hostSetDefaultHighWaterMark } from "../../src/stream.mjs";
+import { hostAdopt, hostClose, hostEnd, hostWrite, hostTake, hostWait, hostPause, hostEnded } from "../../src/stream/native.mjs";
 import { closeSync, openSync } from "node:fs";
-import { FileHandleHandle, FileOpenGuard } from "../../src/fs/handles.mjs";
+import { FileHandleHandle } from "../../src/fs/handles.mjs";
 import { watchIterableNative, startWatchNative, watchChanges, watchErrors, closedWatchNative } from "../../src/fs/watch.mjs";
 import { coded, observeTask, writeFailure } from "../../src/events/transport.mjs";
-import { compress } from "../../src/zlib.mjs";
+import { compress } from "../../src/zlib/native.mjs";
+
+for (const mode of [false, true]) {
+    const saved = getDefaultHighWaterMark(mode);
+    try {
+        hostSetDefaultHighWaterMark(mode, 4294967295);
+        assert.equal(hostGetDefaultHighWaterMark(mode), 4294967295);
+        setDefaultHighWaterMark(mode, 4294967296);
+        assert.throws(() => hostGetDefaultHighWaterMark(mode), /ERR_OUT_OF_RANGE/);
+    } finally {
+        setDefaultHighWaterMark(mode, saved);
+    }
+}
 
 // Hold the native callback until after the error, close or wrapper cancellation.
 for (const end of [false, true]) {
@@ -31,21 +44,34 @@ for (const end of [false, true]) {
     }
 }
 
-const path = fileURLToPath(import.meta.url);
-const guard = FileOpenGuard.create();
-const pending = guard.open(path, "r", false, 0);
-guard.cancel();
-await assert.rejects(pending, /^Error: ERR_TASK_CLOSED:/);
+for (const owns of [false, true]) {
+    const failure = Object.assign(new Error("pipe closed"), { code: "EPIPE" });
+    const output = new Writable({
+        emitClose: false,
+        write(chunk, encoding, callback) { callback(failure); },
+        destroy(error, callback) { setImmediate(callback, error); }
+    });
+    const reported = [];
+    output.on(errorMonitor, error => reported.push(error));
+    const port = hostAdopt(output, owns);
+    await assert.rejects(hostWrite(port, Uint8Array.of(1)), /^Error: EPIPE: pipe closed/);
+    assert.equal(output.errored, failure);
+    assert.equal(reported.length, 0);
+    hostClose(port);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(reported, [failure]);
+}
 
-const delivered = FileOpenGuard.create();
-const dropped = await delivered.open(path, "r", true, 0o600);
-delivered.cancel();
+const path = fileURLToPath(import.meta.url);
+await assert.rejects(FileHandleHandle.openAsync(path + ".absent", "r", false, 0), /^Error: ENOENT:/);
+await assert.rejects(FileHandleHandle.openAsync(path, "bad flags", true, 0), /^Error: ERR_INVALID_ARG_VALUE:/);
+
+const dropped = await FileHandleHandle.openAsync(path, "r", true, 0o600);
+dropped.closeQuietly();
 assert(dropped.isClosed());
 await dropped.closeAsync();
 
-const active = FileOpenGuard.create();
-const file = await active.open(path, "r", false, 0);
-active.disarm();
+const file = await FileHandleHandle.openAsync(path, "r", false, 0);
 const read = file.readAsync(null, 6);
 file.closeSync();
 assert(file.isClosed());
@@ -134,7 +160,8 @@ await assert.rejects(compress("unknown", Uint8Array.of(0), {}, false, null), /^E
     const pending = hostWait(port);
     hostClose(port);
     await pending;
-    for (const event of ["error", "end", "close", "readable"]) assert.equal(input.listenerCount(event), 0);
+    for (const event of ["end", "close", "readable"]) assert.equal(input.listenerCount(event), 0);
+    assert.deepEqual(input.listeners("error"), [port.onError]);
 }
 
 {

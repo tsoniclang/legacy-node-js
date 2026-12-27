@@ -1,7 +1,7 @@
 import { URL, urlToHttpOptions } from "node:url";
 import { stdout } from "node:process";
 
-export function main(): void {
+function partsAndSetters(): void {
     const full = new URL("https://user:pass@example.test:8443/a/b?x=1&x=2#frag", null);
     if (full.href() !== "https://user:pass@example.test:8443/a/b?x=1&x=2#frag") throw new Error("href");
     if (full.origin() !== "https://example.test:8443" || full.protocol() !== "https:") throw new Error("origin");
@@ -24,9 +24,11 @@ export function main(): void {
     const live = new URL("https://example.test/p?x=1&x=2", null);
     const params = live.searchParams();
     if ((params.get("x") ?? "") !== "1" || params.getAll("x").count !== 2) throw new Error("search init");
-    params.append("x", "3");
+    const sharedParams = copy(params);
+    const sharedURL = copy(live);
+    sharedParams.append("x", "3");
     if (live.search() !== "?x=1&x=2&x=3" || live.href() !== "https://example.test/p?x=1&x=2&x=3") throw new Error("linked append");
-    live.setSearch("?a=1&a=2");
+    sharedURL.setSearch("?a=1&a=2");
     if ((params.get("a") ?? "") !== "1" || params.getAll("a").count !== 2 || params.has("x")) throw new Error("setSearch live");
     params.set("a", "9");
     if (live.search() !== "?a=9") throw new Error("set via params");
@@ -42,6 +44,10 @@ export function main(): void {
     if (mutable.search() !== "?q=a+b" || mutable.hash() !== "#frag") throw new Error("set search hash");
     if (mutable.href() !== "https://alice:secret@example.test/a%20b?q=a+b#frag") throw new Error("set full href");
     stdout().write("setters\n");
+}
+
+export function main(): void {
+    partsAndSetters();
     const authority = new URL("http://example.test/old", null);
     authority.setPort("8080");
     if (authority.port() !== "8080" || authority.host() !== "example.test:8080") throw new Error("port");

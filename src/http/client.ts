@@ -23,7 +23,10 @@ import {
     applyTrailers
 } from "./outgoing";
 import {
+    AgentSlot,
+    globalAgentInstance,
     ClientRequestHandle,
+    observeRequest,
     IncomingMessageHandle,
     destroyIncoming,
     destroyRequest,
@@ -61,12 +64,10 @@ export class ClientRequest implements WritableSink, StreamCompletion {
         onRequestError(native, move((error: Error): void => {
             markRequestFailure(copy(failed), copy(error.message), false);
         }));
-        const aborted = copy(this.state);
-        onRequestAbort(native, move((): void => {
-            markRequestFailure(copy(aborted), "ECONNRESET: The request was aborted", false);
-        }));
         const ended = copy(this.state);
-        onRequestClose(native, move((): void => { markRequestFailure(copy(ended), "ERR_STREAM_PREMATURE_CLOSE: Request closed before a response arrived", true); }));
+        onRequestClose(native, move((): void => {
+            markRequestFailure(copy(ended), "ERR_STREAM_PREMATURE_CLOSE: Request closed before a response arrived", false);
+        }));
     }
 
     setHeader(name: string, value: string): void { applyHeaderValue(this.handle.native().asBase(), name, value); }
@@ -89,12 +90,20 @@ export class ClientRequest implements WritableSink, StreamCompletion {
     end(): Task<void> { return endOutgoing(this.handle.native().asBase()); }
     end(data: string): Task<void> { return sendText(this.handle.native().asBase(), data, true); }
     end(data: owned<uint8[]>): Task<void> { return sendBytes(this.handle.native().asBase(), move(data), true); }
-    abort(): void { abortRequest(this.handle.native()); }
-    close(): void { destroyRequest(this.handle.native()); }
+    abort(): void {
+        const aborted = abortRequest(this.handle.native());
+        const message = aborted ? "ECONNRESET: The request was aborted" : "ERR_STREAM_PREMATURE_CLOSE: Premature close";
+        markRequestFailure(copy(this.state), message, true);
+    }
+    close(): void {
+        markRequestFailure(copy(this.state), "ERR_STREAM_PREMATURE_CLOSE: Premature close", true);
+        destroyRequest(this.handle.native());
+    }
     setTimeout(milliseconds: uint32): void { this.handle.native().setTimeout(float64(milliseconds)); }
 
     async response(): Task<IncomingMessage> {
         const state = copy(this.state);
+        let waiting = false;
         while (true) {
             const wake = new Wake();
             let id: uint64 = 0;
@@ -103,8 +112,12 @@ export class ClientRequest implements WritableSink, StreamCompletion {
             {
                 using guard = state.value.lock();
                 const storedFailure = guard.value.failure;
-                if (guard.value.response !== null) {
+                if (guard.value.response !== null && (waiting || storedFailure === null)) {
                     found = copy(guard.value.response);
+                    if (waiting) {
+                        guard.value.delivered -= 1;
+                        if (guard.value.delivered === 0 && storedFailure !== null) guard.value.response = null;
+                    }
                 } else if (storedFailure !== null) {
                     failure = copy(storedFailure);
                 } else {
@@ -117,6 +130,7 @@ export class ClientRequest implements WritableSink, StreamCompletion {
             if (failure !== null) throw new Error(failure);
             try {
                 await wake.wait();
+                waiting = true;
             } finally {
                 cancelResponseWait(state, id);
             }
@@ -129,15 +143,16 @@ export class ClientRequest implements WritableSink, StreamCompletion {
         let responseHandle: IncomingMessageHandle | null = null;
         {
             using guard = state.value.lock();
-            if (guard.value.response !== null && !guard.value.closed) {
+            if (guard.value.response !== null && guard.value.failure === null) {
                 responseHandle = copy(guard.value.response);
-            } else if (!guard.value.closed && guard.value.failure === null) {
+            } else if (guard.value.failure === null) {
                 const id = guard.value.nextId + 1;
                 guard.value.nextId = id;
                 const entry = new Shared<ResponseHandlerEntry>(new ResponseHandlerEntry(id, move(callback)));
+                const target = entry.weak();
                 guard.value.handlers.add(move(entry));
-                const live = copy(state);
-                return new EventSubscription(move((): void => { removeResponseHandler(live, id); }));
+                const live = state.weak();
+                return new EventSubscription(move((): void => { removeResponseHandler(live, target); }));
             }
         }
         if (responseHandle !== null) {
@@ -188,14 +203,14 @@ export class ClientRequest implements WritableSink, StreamCompletion {
     finished(): Task<void> { return finishedOutgoing(this.handle.native().asBase()); }
 }
 
-function markRequestFailure(state: Shared<Mutex<RequestState>>, message: string, closed: boolean): void {
+function markRequestFailure(state: Shared<Mutex<RequestState>>, message: string, release: boolean): void {
     let waiters: ResponseWait[] = [];
     let cleared: Shared<ResponseHandlerEntry>[] = [];
     {
         using guard = state.value.lock();
-        if (closed) guard.value.closed = true;
-        if (guard.value.response === null && guard.value.failure === null) {
+        if ((release || guard.value.response === null) && guard.value.failure === null) {
             guard.value.failure = copy(message);
+            if (guard.value.delivered === 0) guard.value.response = null;
             let emptyWaiters: ResponseWait[] = [];
             waiters = replace(guard.value.waiters, move(emptyWaiters));
             let emptyHandlers: Shared<ResponseHandlerEntry>[] = [];
@@ -212,7 +227,9 @@ function deliverResponse(nativeRequest: NodeClientRequest, state: Shared<Mutex<R
     let waiters: ResponseWait[] = [];
     {
         using guard = shared.value.lock();
+        if (guard.value.failure !== null) return;
         guard.value.response = copy(messageHandle);
+        guard.value.delivered = guard.value.waiters.count;
         let emptyHandlers: Shared<ResponseHandlerEntry>[] = [];
         handlers = replace(guard.value.handlers, move(emptyHandlers));
         let emptyWaiters: ResponseWait[] = [];
@@ -220,6 +237,7 @@ function deliverResponse(nativeRequest: NodeClientRequest, state: Shared<Mutex<R
     }
     for (const waiter of waiters) waiter.wake.wake();
     for (const entry of handlers) {
+        if (entry.value.closed.load()) continue;
         startResponseHandler(nativeRequest, copy(messageHandle), entry.value.handler);
     }
 }
@@ -229,7 +247,7 @@ function startResponseHandler(nativeRequest: NodeClientRequest, messageHandle: o
     const response = new IncomingMessage(move(messageHandle));
     try {
         const task = handler(move(response));
-        observeTask(move(task), move((error: Error) => reportResponseHandlerFailure(nativeRequest, rawResponse, error)));
+        observeRequest(nativeRequest, move(task), move((error: Error) => reportResponseHandlerFailure(nativeRequest, rawResponse, error)));
     } catch (error) {
         reportResponseHandlerFailure(nativeRequest, rawResponse, error);
     }
@@ -272,7 +290,7 @@ function requestUpgradeSink(request: NodeClientRequest, handler: owned<(response
         const failureSocket = rawSocket;
         try {
             const task = callback(move(response), move(socket), move(head));
-            observeTask(move(task), move((error: Error) => {
+            observeRequest(request, move(task), move((error: Error) => {
                 try {
                     emitRequestError(request, error);
                 } finally {
@@ -298,7 +316,7 @@ function requestTimeoutSink(request: NodeClientRequest, handler: owned<() => Tas
     return move(() => {
         try {
             const task = callback();
-            observeTask(move(task), move((error: Error) => reportRequestTaskFailure(request, error)));
+            observeRequest(request, move(task), move((error: Error) => reportRequestTaskFailure(request, error)));
         } catch (error) {
             reportRequestTaskFailure(request, error);
         }
@@ -317,7 +335,17 @@ function buildRequest(options: RequestOptions, forceGet: boolean): ClientRequest
     }
     let method = options.method;
     if (forceGet) method = "GET";
-    const native = createRequestNative(options.hostname, options.port, options.protocol, options.path, method, move(names), move(values), options.timeout, options.setHost, options.agent);
+    let slot = new AgentSlot(globalAgentInstance());
+    if (options.agent !== null) options.agent.select(slot);
+    const native = createRequestNative({
+        hostname: options.hostname,
+        port: options.port,
+        protocol: options.protocol,
+        path: options.path,
+        method: method,
+        timeout: options.timeout,
+        setHost: options.setHost
+    }, move(names), move(values), slot.value);
     return new ClientRequest(new ClientRequestHandle(native));
 }
 

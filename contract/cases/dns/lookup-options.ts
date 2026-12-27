@@ -17,6 +17,17 @@ export async function main(): Task<void> {
         }
     }
     const resolver = new Resolver(new ResolverOptions(-1, 4));
+    resolver.setServers(["127.0.0.1:5353"]);
+    for (const entry of ["127.0.0.1 127.0.0.2", "127.0.0.1,127.0.0.2"]) {
+        try {
+            resolver.setServers(["127.0.0.2", entry]);
+            throw new Error("multiple servers in one entry");
+        } catch (error) {
+            if (!error.message.startsWith("ERR_INVALID_IP_ADDRESS:")) throw move(error);
+        }
+        const current = resolver.getServers();
+        if (current.count !== 1 || current[0] !== "127.0.0.1:5353") throw new Error("changed servers on failure");
+    }
     resolver.cancel();
     stdout().write("resolver-options ok\n");
 }

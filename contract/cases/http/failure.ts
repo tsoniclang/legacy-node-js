@@ -1,12 +1,16 @@
-import { createServer, get, request, RequestOptions, ClientRequest, IncomingMessage, ServerResponse } from "node:http";
+import { createServer, get, request, RequestOptions, IncomingMessage, ServerResponse } from "node:http";
 import { stdout } from "node:process";
 
-function cancel(client: ClientRequest): void {
-    const pending = client.response();
+async function failed(task: owned<Task<void>>, prefix: string): Task<void> {
+    try { await move(task); throw new Error("unexpected completion"); }
+    catch (error) { if (!error.message.startsWith(prefix)) throw move(error); }
 }
 
 async function closeResponse(input: owned<IncomingMessage>, output: owned<ServerResponse>): Task<void> {
     output.close();
+    // The second waiter is installed after the first has observed close.
+    await failed(output.finished(), "ERR_STREAM_PREMATURE_CLOSE:");
+    await failed(output.finished(), "ERR_STREAM_PREMATURE_CLOSE:");
     const late = output.write("late");
     try { await move(late); }
     catch (error) {
@@ -28,10 +32,14 @@ export async function main(): Task<void> {
     const address = await server.listen(0, "127.0.0.1");
     const options = new RequestOptions("127.0.0.1", address.port);
     const client = request(options);
-    cancel(client);
     const pending = client.response();
     client.abort();
-    try { await move(pending); } catch (error) { stdout().write("aborted\n"); }
+    try { await move(pending); throw new Error("aborted response succeeded"); }
+    catch (error) {
+        if (error.message !== "ECONNRESET: The request was aborted") throw move(error);
+        stdout().write("aborted\n");
+    }
+    await failed(client.finished(), "ECONNRESET:");
     client.close();
     const late = client.write("late");
     try { await move(late); }
@@ -51,6 +59,7 @@ export async function main(): Task<void> {
     try { await refused.response(); } catch (error) {
         if (observed.value.load()) stdout().write("refused\n");
     }
+    await failed(refused.finished(), "ECONNREFUSED:");
     const received = new Shared<Atomic<boolean>>(new Atomic<boolean>(false));
     const flag = copy(received);
     const ignored = refused.onResponse(move(async (input: owned<IncomingMessage>): Task<void> => {

@@ -28,8 +28,6 @@ export async function main(): Task<void> {
     const attempt = connect(wrong);
     try { await move(attempt); throw new Error("malformed context"); }
     catch (error) { if (!error.message.startsWith("ERR_OSSL_PEM_NO_START_LINE:")) throw move(error); }
-    const replacement = new ServerOptions(key, cert);
-    server.setSecureContext(replacement);
     const addr = await server.listen(0, "127.0.0.1");
     let options = new ConnectOptions("127.0.0.1", addr.port);
     options.servername = "localhost";

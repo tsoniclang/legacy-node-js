@@ -1,3 +1,4 @@
+import { keep } from "../events/kept.mjs";
 import { createInterface } from "node:readline";
 import { Readable, Writable } from "node:stream";
 
@@ -15,7 +16,8 @@ export class Editor {
     #lines = [];
     #editor;
 
-    constructor(prompt, terminal, historySize, removeHistoryDuplicates, crlfDelay, tabSize) {
+    constructor(options) {
+        const { prompt, terminal, historySize, removeHistoryDuplicates, crlfDelay, tabSize } = options;
         this.#editor = createInterface({
             input: this.#input,
             output: this.#output,
@@ -65,8 +67,10 @@ export class Editor {
 }
 
 export function invokeLater(callback, answer) {
+    const call = keep(callback);
     queueMicrotask(() => {
-        callback(answer);
+        try { call(answer); }
+        finally { call.end(); }
     });
 }
 

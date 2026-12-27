@@ -44,6 +44,31 @@ export class CopyOptions {
     }
 }
 
+export type CopySettings = {
+    recursive: boolean,
+    dereference: boolean,
+    force: boolean,
+    errorOnExist: boolean,
+    preserveTimestamps: boolean,
+    verbatimSymlinks: boolean
+};
+
+export function copySettings(options: CopyOptions): CopySettings {
+    const dereference = options.dereference ?? false;
+    const verbatimSymlinks = options.verbatimSymlinks ?? false;
+    if (dereference && verbatimSymlinks) {
+        throw new Error("ERR_INVALID_ARG_VALUE: dereference and verbatimSymlinks cannot both be true");
+    }
+    return {
+        recursive: options.recursive ?? false,
+        dereference: dereference,
+        force: options.force ?? true,
+        errorOnExist: options.errorOnExist ?? false,
+        preserveTimestamps: options.preserveTimestamps ?? false,
+        verbatimSymlinks: verbatimSymlinks
+    };
+}
+
 export class OpenOptions {
     flags: string;
     mode: uint32 | null;
@@ -116,24 +141,8 @@ export class StatOptions {
     constructor() { this.throwIfNoEntry = null; }
 }
 
-export function validateMode(mode: uint32): void {
-    if (mode > 2147483647) throw new Error("ERR_OUT_OF_RANGE: The mode must fit a signed 32-bit integer");
-}
-
 export function validateTextEncoding(name: string): void {
     if (name.isEmpty) throw new Error("ERR_INVALID_ARG_VALUE: Empty encoding selects bytes");
-}
-
-export function validateLength(length: int64): void {
-    if (length < 0 || length > 9007199254740991) {
-        throw new Error("ERR_OUT_OF_RANGE: The length must be between 0 and 9007199254740991");
-    }
-}
-
-export function validatePosition(position: int64 | null): void {
-    if (position !== null && (position < 0 || position > 9007199254740991)) {
-        throw new Error("ERR_OUT_OF_RANGE: The position must be between 0 and 9007199254740991");
-    }
 }
 
 export function validateTime(value: float64): void {

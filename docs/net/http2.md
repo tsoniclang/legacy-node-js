@@ -63,6 +63,7 @@ export class Server {
     listen(port: uint32): Task<AddressInfo>;
     address(): AddressInfo | null;
     close(): Task<void>;
+    closed(): Task<void>;
     setTimeout(milliseconds: uint32): void;
     onSession(handler: owned<(session: owned<ServerHttp2Session>) => Task<void>>): origins<EventSubscription, handler>;
     onStream(handler: owned<(stream: owned<ServerHttp2Stream>, headers: owned<Headers>) => Task<void>>): origins<EventSubscription, handler>;
@@ -79,6 +80,7 @@ export class SecureServer {
     listen(port: uint32): Task<AddressInfo>;
     address(): AddressInfo | null;
     close(): Task<void>;
+    closed(): Task<void>;
     setTimeout(milliseconds: uint32): void;
     onSession(handler: owned<(session: owned<ServerHttp2Session>) => Task<void>>): origins<EventSubscription, handler>;
     onStream(handler: owned<(stream: owned<ServerHttp2Stream>, headers: owned<Headers>) => Task<void>>): origins<EventSubscription, handler>;
@@ -196,7 +198,9 @@ All timeout and delay fields and arguments in this module are milliseconds.
 
 ## behavior
 
-- `connect(authority)` accepts `http://host:port` or `https://host:port` and resolves with the session after the connection, protocol preface and initial settings exchange. Connection and TLS failures reject the task with the platform error and close the internal session; no session value is produced. `createServer`/`createSecureServer` do not listen until `listen`; bind failures reject `listen` and reach `onError`, with no unhandled rejection if the task is not awaited.
+Both server classes implement `closed()` under the [shared wait contract](net.md#waiting-for-server-close).
+
+- `connect(authority)` accepts `http://host:port` or `https://host:port` and resolves with the session after the connection, protocol preface and initial settings exchange. Connection and TLS failures reject the task with the platform error and close the internal session; no session value is produced. `createServer`/`createSecureServer` do not listen until `listen`; bind failures reject `listen` and reach `onError`. Await every started wait on the normal path.
 - A server delivers connections through `onSession` and new streams through `onStream` with the request `Headers` (including `:method`, `:path`, `:scheme` and `:authority`). Handler tasks for sessions, streams and stream/session events are started and observed by the wrapper; a failure reaches the owning `onError`, closes the stream/session as described, and never escapes the event loop or becomes an unobserved rejection. A secure-server TLS handshake failure is reported on `onError` and the connection is dropped.
 - `Settings` values are copied at the call. `settings()` returns local effective values; `remoteSettings()` returns the last peer values; `onSettings` receives a copy of each peer change. `null` means the setting was not supplied or reported; protocol defaults apply.
 - `ClientHttp2Session.request(headers)` opens a stream and returns it immediately. Request headers include `:method`, `:path` and `:scheme`; a header whose name begins with `:` is a pseudo-header. `responseHeaders()` resolves with a copy once response headers arrive, rejects if the stream or session closes first. The body is read with `read()`/`readText()` until `null`; response trailers arrive through `onTrailers`.
@@ -222,12 +226,17 @@ Invalid settings and malformed header names throw at the call. The codes include
 
 ## Files and tests
 
-`src/http2.ts` owns the server and connection lifecycle. The modules in
-`src/http2/` own session methods, stream operations, headers, options and
-response state. The constructor inputs in `src/http2/handles.ts`
-are private to the package. Both server types share the net server handle.
-Only secure server options carry a retained callback. The server takes those
-options and moves the SNI callback into the platform registration.
+The two providers use one copy of `src/http2.ts` and of `headers.ts`,
+`options.ts`, `sessions.ts`, `state.ts` and `streams.ts` in `src/http2/`.
+These own the public overloads, settings and header snapshots, request
+options, response waits and notification order. The constructor inputs
+are private to the package. `handles.ts` owns the platform references.
+`server.ts` binds both server types to the net server handle. It destroys
+a session if the handshake fails and guards the connected session before delivery. `session.ts` binds session operations.
+`channel.ts` adapts a single Node stream to the common stream methods.
+The corresponding JavaScript files register and remove native listeners.
+Only secure server options carry a retained callback. The server takes
+those options and moves the SNI callback into the platform registration.
 
 The installed cases under `contract/cases/http2/` exercise the following paths.
 
@@ -235,6 +244,10 @@ The installed cases under `contract/cases/http2/` exercise the following paths.
 - `secure.ts` tests a failed trust check, a trusted connection, peer
   settings, a ping payload, informational headers, byte output, a closed
   subscription and a ping after graceful close.
+- `tail.ts` starts a new request in the close listener of a refused
+  stream. It checks that a response of 200,000 bytes left unread does
+  not block a second response on the same connection. Reading the first
+  to the end then returns every byte.
 - `failure.ts` checks synchronous server settings errors and task failures at `await` for client settings and listen ports. It also tests handler failure, stream closure,
   successful reuse of the session and connection refusal.
 - `trailers.ts` checks premature trailers, ordered writes across the
@@ -247,8 +260,8 @@ The installed cases under `contract/cases/http2/` exercise the following paths.
 - `request-trailers.ts` sends a request trailer from the client
   and checks the server's copy, stream identities, text and byte writes,
   completion and close delivery.
-- `cancel.ts` releases one pending response task, keeps two others
-  alive for the same stream, and checks both failures after peer reset.
+- `cancel.ts` starts two response waits on the same stream and checks
+  both failures after peer reset.
   A new stream on the same session must still succeed. Closing a client
   stream before response delivery also wakes its waiter.
 
@@ -259,6 +272,11 @@ a subscription. Keep the distinction between an orderly end and a reset
 in both directions.
 
 ## JavaScript implementation
+
+Client and server pass typed snapshots of their TLS fields apart from
+settings, ALPN protocols and SNI callbacks. The transport translates
+these fields with the same builders as `node:tls`. A request supplies
+one set of stream flags alongside its header names and values.
 
 The platform adapters pass records containing the six supported settings and
 use the shared HTTP header adapter. A record is a snapshot. No native function
@@ -271,7 +289,7 @@ delivery and the callback that acknowledges a ping. The adapter maps that
 callback to one Promise per ping. The stream reader and the transport error
 adapter are shared with the other Node modules. The response stores the first
 header snapshot or failure and wakes all waiting tasks. Each reader receives
-its own Headers value. A cancelled wait removes its registration.
+its own Headers value. A finished wait removes its registration.
 
 [Node HTTP/2 stream operations](https://nodejs.org/api/http2.html#http2streamadditionalheadersheaders)
 distinguish informational headers and trailers.
@@ -282,12 +300,15 @@ handler to the server error listener.
 
 The stream close code is already `uint32`, exactly the range Node accepts.
 Response headers arrive once. A pending response has exactly one wake
-ticket until completion or release.
+ticket until completion. Close or reset the stream to interrupt the wait.
 
 The HTTP/2 session handshake uses the shared `finishOnce` in
 `src/events/transport.mjs` for completion after listener removal. The installed failure client checks that an HTTP/2
 stream reset before headers rejects the pending response. Native checks
-exercise server, session and stream timeouts and errors.
+exercise server, session and stream timeouts and errors. In the session
+destruction check, wait for the server's PING acknowledgement before
+closing the listener. On macOS the client can receive settings before
+that acknowledgement, and closing then can cancel the ping.
 
 Both listener types reuse the `node:net` address snapshot. Check the
 unbound address, repeated listen and close, the peer stream limit and
@@ -298,7 +319,7 @@ settings record while the session is live. After teardown there may be
 no settings, so retain nullable fields. A stream may not have an id before
 it is ready. A received request without a registered listener is closed
 immediately. Test pseudo-header constraints on requests, responses and
-trailers, connection failure, dropping a pending connection, a second
+trailers, connection failure before the first settings, a second
 close, and both forms of handler failure.
 
 A Node HTTP/2 session signals failure with an error event. It has no
@@ -325,12 +346,28 @@ Check that an early break after the first byte closes the HTTP/2
 stream without closing the session. The same session must still
 acknowledge a ping.
 
-The handshake client starts a connection to a passive local TCP peer.
-That peer reads the opening bytes but never completes the handshake.
-Releasing the pending connect task must close the peer connection.
+The handshake client connects to a local TCP peer that reads the opening
+bytes and closes before sending its settings. The client awaits the failed
+connection. A JavaScript promise has no cancellation operation on release.
+The Mojo platform checks release of a pending handshake, a response wait
+and a server close wait separately.
+
+A server can listen again after close. Its `ListenerHold` uses the same
+native server handle as TCP and releases registrations with the server.
+
+A failed handler task reaches the owner's `onError` listeners and closes the affected connection even without a listener, while an exception thrown by a synchronous listener is uncaught.
+Keep error listeners through settlement of every started handler, including
+ones that outlive close. Keep the server available for further requests.
+Test two late failures after close, with and without an error listener,
+and check that completion of the first leaves the second observed.
+
+The [TLS construction helper](tls.md) owns the SNI callback
+through construction failure or the last server wrapper release.
 
 ### Files of http2
 
+- `contract/cases/http2/closed.out`, `contract/cases/http2/closed.ts`
+- `contract/cases/http2/late-errors.out`, `contract/cases/http2/late-errors.ts`
 - `contract/cases/http2/handshake.out`, `contract/cases/http2/handshake.ts`
 - `contract/cases/http2/break.out`, `contract/cases/http2/break.ts`
 - `contract/cases/http2/tail.out`, `contract/cases/http2/tail.ts`
@@ -343,10 +380,13 @@ Releasing the pending connect task must close the peer connection.
 - `contract/cases/http2/secure.out`, `contract/cases/http2/secure.ts`
 - `contract/cases/http2/settings.out`, `contract/cases/http2/settings.ts`
 - `contract/cases/http2/trailers.out`, `contract/cases/http2/trailers.ts`
-- `src/http2.mjs`, `src/http2.rules.json`, `src/http2.ts`
+- `src/http2.ts`
+- `src/http2/server.mjs`, `src/http2/server.rules.json`, `src/http2/server.ts`
 - `src/http2/handles.mjs`, `src/http2/handles.rules.json`, `src/http2/handles.ts`
 - `src/http2/headers.ts`
 - `src/http2/options.ts`
-- `src/http2/sessions.mjs`, `src/http2/sessions.rules.json`, `src/http2/sessions.ts`
+- `src/http2/sessions.ts`
+- `src/http2/session.mjs`, `src/http2/session.rules.json`, `src/http2/session.ts`
 - `src/http2/state.ts`
-- `src/http2/streams.mjs`, `src/http2/streams.rules.json`, `src/http2/streams.ts`
+- `src/http2/streams.ts`
+- `src/http2/channel.mjs`, `src/http2/channel.rules.json`, `src/http2/channel.ts`

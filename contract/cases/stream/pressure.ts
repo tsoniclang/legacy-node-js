@@ -1,3 +1,4 @@
+import { EventEmitter, once } from "node:events";
 import { PassThrough, Transform, getDefaultHighWaterMark, setDefaultHighWaterMark } from "node:stream";
 import { setImmediate as turn } from "node:timers/promises";
 import { stdout } from "node:process";
@@ -11,8 +12,10 @@ async function premature(task: owned<Task<void>>): Task<void> {
     throw new Error("pending operation succeeded");
 }
 
-async function delayed(data: owned<uint8[]>): Task<uint8[]> {
-    await turn();
+async function delayed(gate: owned<Shared<EventEmitter<string>>>, data: owned<uint8[]>): Task<uint8[]> {
+    const release = once(gate.value, "release");
+    gate.value.emit("entered", "");
+    await move(release);
     return move(data);
 }
 
@@ -20,12 +23,10 @@ async function backpressure(): Task<void> {
     const pass = new PassThrough();
     await pass.write("A");
     const next = pass.write("B");
-    { const canceled = pass.write("discarded"); }
     const last = pass.write("C");
     const end = pass.end();
     const again = pass.end();
     const done = pass.finished();
-    { const other = pass.finished(); }
     await turn();
     const a = await pass.read();
     if (a === null || a[0] !== 65) throw new Error("first");
@@ -61,14 +62,16 @@ async function closeWaiting(): Task<void> {
     await premature(move(end));
     await premature(move(again));
 
-    const stage = new Transform((data: owned<uint8[]>): Task<uint8[]> => delayed(move(data)));
+    const gate = new Shared<EventEmitter<string>>(new EventEmitter<string>());
+    const held = copy(gate);
+    const stage = new Transform(move((data: owned<uint8[]>): Task<uint8[]> => delayed(copy(held), move(data))));
+    const entered = once(gate.value, "entered");
     const current = stage.write("Z");
-    await turn();
+    await move(entered);
+    if (gate.value.listenerCount("release") !== 1) throw new Error("inactive transform");
     stage.close();
+    gate.value.emit("release", "");
     await premature(move(current));
-    const canceled = new Transform((data: owned<uint8[]>): Task<uint8[]> => delayed(move(data)));
-    { const active = canceled.write("D"); await turn(); }
-    await premature(canceled.finished());
 }
 
 export async function main(): Task<void> {

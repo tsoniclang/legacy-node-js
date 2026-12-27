@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { isMainThread, parentPort } from "node:worker_threads";
+import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { onBeforeExitNative, onUncaughtNative, onOutputResize, onUnhandledNative, onWarningNative } from "../../src/process.mjs";
 import { killProcess, onInputError, onOutputDrain, onOutputError, setUserId, writeUmask } from "../../src/process/native.mjs";
-import { spawnProcess } from "../../src/child_process.mjs";
-import { createBroadcastChannel, channelClose, createMessageChannel, createWorker,
+import { spawnProcess } from "../../src/child_process/bindings.mjs";
+import { createBroadcastChannel, channelClose, channelPost, createMessageChannel, createWorker, postWorkerMessage,
     onChannelMessage, onPortMessage, onWorkerMessage, parentPortHandle, portPostMessage, workerDataPayload,
-    onChannelMessageError, onPortMessageError, onWorkerMessageError, portClose } from "../../src/worker_threads.mjs";
+    onChannelMessageError, onPortMessageError, onWorkerMessageError, portClose } from "../../src/worker_threads/platform.mjs";
+
+const bytes = Buffer.from([0, 1, 2, 3, 0]).subarray(1, 4);
+function checkBytes(data) {
+    assert.deepEqual(data, new Uint8Array([1, 2, 3]));
+    assert.equal(data.buffer.byteLength, data.byteLength);
+}
 
 if (isMainThread) {
     const calls = [];
@@ -57,17 +63,28 @@ if (isMainThread) {
     const { handle } = createWorker(new URL(import.meta.url), {
         env: null, stdin: null, stdout: null, stderr: null, name: null,
         maxOldGenerationSizeMb: null, maxYoungGenerationSizeMb: null, codeRangeSizeMb: null, stackSizeMb: null,
-    }, null, null, new Uint8Array([1, 2, 3]));
+    }, null, null, bytes);
     const received = [];
     const stop = onWorkerMessage(handle, (data, ports) => {
-        received.push(data);
+        if (typeof data === "string") received.push(data);
+        else {
+            checkBytes(data);
+            received.push("bytes");
+        }
         assert.equal(ports.length, 1);
         portClose(ports[0]);
     });
+    postWorkerMessage(handle, bytes, null);
     handle.worker.postMessage("start");
     const exited = once(handle.worker, "exit");
     const { port1, port2 } = createMessageChannel();
     const broadcast = createBroadcastChannel("message-errors-" + process.pid);
+    const subscriber = createBroadcastChannel(broadcast.channel.name);
+    const delivery = once(subscriber.channel, "message");
+    channelPost(broadcast, bytes);
+    const [event] = await delivery;
+    checkBytes(event.data);
+    channelClose(subscriber);
     const messages = [];
     const report = error => messages.push(error.message);
     const detach = [onWorkerMessageError(handle, report), onPortMessageError(port1, report),
@@ -94,14 +111,22 @@ if (isMainThread) {
     assert.deepEqual(messages, ["worker", "port", "broadcast"]);
     assert.deepEqual(await exited, [0]);
     stop();
-    assert.deepEqual(received, ["connected"]);
+    assert.deepEqual(received, ["bytes", "connected"]);
 } else {
     assert.throws(() => writeUmask(0), /^Error: ERR_WORKER_UNSUPPORTED_OPERATION:/);
+    checkBytes(workerData);
     const copy = workerDataPayload();
     copy[0] = 99;
     assert.deepEqual(workerDataPayload(), new Uint8Array([1, 2, 3]));
     const port = parentPortHandle();
     const remove = onPortMessage(port, value => {
+        if (typeof value !== "string") {
+            checkBytes(value);
+            const pair = createMessageChannel();
+            portPostMessage(port, bytes, pair.port1);
+            portClose(pair.port2);
+            return;
+        }
         assert.equal(value, "start");
         parentPort.postMessage(42);
         const { port1, port2 } = createMessageChannel();

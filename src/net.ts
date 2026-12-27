@@ -1,4 +1,5 @@
-import { observeTask } from "./events/transport";
+import { CloseWait } from "./net/closed";
+import { ListenerHold } from "./events/transport";
 import {
     getDefaultAutoSelectFamily as nodeGetDefaultAutoSelectFamily,
     setDefaultAutoSelectFamily as nodeSetDefaultAutoSelectFamily,
@@ -21,10 +22,21 @@ export { AddressInfo, SocketAddress, ConnectOptions, ServerOptions } from "./net
 export { BlockList } from "./net/blocklist";
 export { isIP, isIPv4, isIPv6 } from "./net/ip";
 
+type ConnectFields = {
+    host: string,
+    port: uint32,
+    localAddress: string | null,
+    localPort: uint32 | null,
+    family: int32 | null,
+    autoSelectFamily: boolean | null,
+    autoSelectFamilyAttemptTimeout: uint32 | null
+};
+declare function observeSocket(source: NodeSocket, task: owned<Task<void>>, onFailure: owned<(error: Error) => void>): void;
+declare function observeServer(source: NodeServer, task: owned<Task<void>>, onFailure: owned<(error: Error) => void>): void;
 declare function createServerNode(allowHalfOpen: boolean | null, pauseOnConnect: boolean | null, keepAlive: boolean | null, keepAliveInitialDelay: uint32 | null): NodeServer;
-declare function connectNode(host: string, port: uint32, localAddress: string | null, localPort: uint32 | null, family: int32 | null, autoSelectFamily: boolean | null, autoSelectFamilyAttemptTimeout: uint32 | null): NodeSocket;
+declare function connectNode(fields: ConnectFields): NodeSocket;
 declare function connectPathNode(path: string): NodeSocket;
-declare function connectSocketNode(socket: NodeSocket, host: string, port: uint32, localAddress: string | null, localPort: uint32 | null, family: int32 | null, autoSelectFamily: boolean | null, autoSelectFamilyAttemptTimeout: uint32 | null): void;
+declare function connectSocketNode(socket: NodeSocket, fields: ConnectFields): void;
 declare function connectSocketPathNode(socket: NodeSocket, path: string): void;
 declare function waitConnect(socket: NodeSocket): Task<void>;
 declare function waitListening(server: NodeServer): Task<void>;
@@ -62,9 +74,11 @@ declare function resetSocket(socket: NodeSocket): void;
 
 export class Server {
     private readonly handle: ServerHandle;
+    private readonly listeners: ListenerHold;
 
     constructor(handle: owned<ServerHandle>) {
         this.handle = move(handle);
+        this.listeners = new ListenerHold(this.handle.holdListeners());
         const native = this.handle.native();
         guardServer(native);
         guardConnections(native);
@@ -83,6 +97,13 @@ export class Server {
     }
 
     address(): AddressInfo | null { return addressInfo(serverAddressFields(this.handle.native())); }
+    async closed(): Task<void> {
+        if (!this.handle.isOpen()) return;
+        const wait = new CloseWait();
+        const signal = copy(wait.ready);
+        await wait.wait(this.onClose(move((): void => { signal.wake(); })));
+    }
+
     close(): Task<void> { return this.closeTask(); }
 
     async getConnections(): Task<uint32> {
@@ -124,7 +145,7 @@ export class Server {
     private async listenTcp(port: uint32, host: string | null): Task<AddressInfo> {
         checkPort(port);
         const handle = this.handle;
-        if (handle.wasListened() && !handle.wasClosed()) {
+        if (handle.isOpen()) {
             throw new Error("ERR_SERVER_ALREADY_LISTEN: Listen method has been called more than once without closing");
         }
         const native = handle.native();
@@ -134,7 +155,6 @@ export class Server {
             native.listen(float64(port), host);
         }
         await waitListening(native);
-        handle.markListening();
         const info = addressInfo(serverAddressFields(native));
         if (info === null) {
             throw new Error("ERR_SERVER_NOT_RUNNING: The server has no address");
@@ -145,13 +165,12 @@ export class Server {
     private async listenPathTask(path: string): Task<void> {
         checkPath(path);
         const handle = this.handle;
-        if (handle.wasListened() && !handle.wasClosed()) {
+        if (handle.isOpen()) {
             throw new Error("ERR_SERVER_ALREADY_LISTEN: Listen method has been called more than once without closing");
         }
         const native = handle.native();
         native.listen(path);
         await waitListening(native);
-        handle.markListening();
     }
 
     private async closeTask(): Task<void> {
@@ -159,20 +178,21 @@ export class Server {
         if (handle.wasClosed()) {
             return;
         }
-        if (!handle.wasListened()) {
+        if (!handle.isOpen()) {
             throw new Error("ERR_SERVER_NOT_RUNNING: Server is not running");
         }
         await closeServer(handle.native());
-        handle.markClosed();
     }
 }
 
 export class Socket implements ReadableSource, WritableSink, StreamStage, StreamCompletion {
     private readonly handle: SocketHandle;
+    private readonly listeners: ListenerHold;
     private readonly reader: StreamReader;
 
     constructor(handle: owned<SocketHandle>) {
         this.handle = move(handle);
+        this.listeners = new ListenerHold(this.handle.holdListeners());
         this.reader = new StreamReader(adoptNative(socketStream(this.handle.native()), false));
     }
 
@@ -320,7 +340,15 @@ export class Socket implements ReadableSource, WritableSink, StreamStage, Stream
     private async connectOptionsTask(options: ConnectOptions): Task<void> {
         validateConnect(options);
         const native = this.handle.native();
-        connectSocketNode(native, options.host, options.port, options.localAddress, options.localPort, options.family, options.autoSelectFamily, options.autoSelectFamilyAttemptTimeout);
+        connectSocketNode(native, {
+            host: options.host,
+            port: options.port,
+            localAddress: options.localAddress,
+            localPort: options.localPort,
+            family: options.family,
+            autoSelectFamily: options.autoSelectFamily,
+            autoSelectFamilyAttemptTimeout: options.autoSelectFamilyAttemptTimeout
+        });
         try {
             await waitConnect(native);
         } catch (error) {
@@ -332,7 +360,15 @@ export class Socket implements ReadableSource, WritableSink, StreamStage, Stream
     private async connectHostTask(port: uint32, host: string): Task<void> {
         checkPort(port);
         const native = this.handle.native();
-        connectSocketNode(native, host, port, null, null, null, null, null);
+        connectSocketNode(native, {
+            host: host,
+            port: port,
+            localAddress: null,
+            localPort: null,
+            family: null,
+            autoSelectFamily: null,
+            autoSelectFamilyAttemptTimeout: null
+        });
         try {
             await waitConnect(native);
         } catch (error) {
@@ -382,7 +418,7 @@ function connectionSink(
         const failureSocket = raw;
         try {
             const task = callback(move(accepted));
-            observeTask(move(task), move((error: Error) => reportServerFailure(failureServer, failureSocket, error)));
+            observeServer(failureServer, move(task), move((error: Error) => reportServerFailure(failureServer, failureSocket, error)));
         } catch (error) {
             reportServerFailure(capturedServer, raw, error);
         }
@@ -396,7 +432,7 @@ function taskSink(native: NodeSocket, handler: owned<() => Task<void>>): origins
         const failureSocket = captured;
         try {
             const task = callback();
-            observeTask(move(task), move((error: Error) => reportSocketFailure(failureSocket, error)));
+            observeSocket(failureSocket, move(task), move((error: Error) => reportSocketFailure(failureSocket, error)));
         } catch (error) {
             reportSocketFailure(captured, error);
         }
@@ -453,15 +489,15 @@ function buildServer(options: ServerOptions): Server {
 
 async function connectOptionsTask(options: ConnectOptions): Task<Socket> {
     validateConnect(options);
-    const native = connectNode(
-        options.host,
-        options.port,
-        options.localAddress,
-        options.localPort,
-        options.family,
-        options.autoSelectFamily,
-        options.autoSelectFamilyAttemptTimeout
-    );
+    const native = connectNode({
+        host: options.host,
+        port: options.port,
+        localAddress: options.localAddress,
+        localPort: options.localPort,
+        family: options.family,
+        autoSelectFamily: options.autoSelectFamily,
+        autoSelectFamilyAttemptTimeout: options.autoSelectFamilyAttemptTimeout
+    });
     const socket = new Socket(new SocketHandle(native));
     try {
         await waitConnect(native);
@@ -474,7 +510,15 @@ async function connectOptionsTask(options: ConnectOptions): Task<Socket> {
 
 async function connectHostTask(port: uint32, host: string): Task<Socket> {
     checkPort(port);
-    const native = connectNode(host, port, null, null, null, null, null);
+    const native = connectNode({
+        host: host,
+        port: port,
+        localAddress: null,
+        localPort: null,
+        family: null,
+        autoSelectFamily: null,
+        autoSelectFamilyAttemptTimeout: null
+    });
     const socket = new Socket(new SocketHandle(native));
     try {
         await waitConnect(native);

@@ -76,6 +76,7 @@ async function halfClose(port: uint32): Task<void> {
     check(tail === null, "end of input");
     await closer.finished();
     check(!await move(done), "socket close");
+    await closer.finished();
     subscription.close();
     closer.close();
 }
@@ -97,22 +98,24 @@ async function binary(port: uint32): Task<void> {
 
 async function reset(): Task<void> {
     const server = createServer(new ServerOptions());
-    const accepted = new Shared<Atomic<boolean>>(new Atomic<boolean>(false));
+    const accepted = new Shared<EventEmitter<boolean>>(new EventEmitter<boolean>());
     const mark = copy(accepted);
+    const ready = once(accepted.value, "ready");
     const accept = server.onConnection(move(async (socket: owned<Socket>): Task<void> => {
-        mark.value.store(true);
         try {
-            if (await socket.read() !== null) throw new Error("unexpected data");
+            const pending = socket.read();
+            mark.value.emit("ready", true);
+            if (await move(pending) !== null) throw new Error("unexpected data");
         }
         catch (error) { if (!error.message.startsWith("ECONNRESET")) throw move(error); }
         socket.close();
     }));
     const address = await server.listen(0, "127.0.0.1");
     const client = await createConnection(address.port, "127.0.0.1");
+    check(await move(ready), "connection missing");
     client.resetAndDestroy();
     check(client.isDestroyed(), "reset");
     await server.close();
-    check(accepted.value.load(), "connection missing");
     accept.close();
 }
 

@@ -1,11 +1,27 @@
-import { execFile, execFileBytes, spawn, spawnSync } from "node:child_process";
+import { execFile, execFileBytes, spawn, spawnSync, SpawnSyncOptions } from "node:child_process";
 import { stdout } from "node:process";
 
 function expectMissing(label: string, message: string): void {
     if (!message.startsWith("ENOENT:")) throw new Error(label + " code");
 }
 
+function workingDirectory(): void {
+    let options = new SpawnSyncOptions();
+    options.cwd = "./echo.mjs";
+    for (const file of ["echo", "/bin/echo", "tsonic-missing-executable"]) {
+        const failed = spawnSync(file, [], options);
+        if (failed.pid !== null || (failed.errorCode ?? "") !== "ENOTDIR") throw new Error("cwd " + file);
+    }
+    let env = new Map<string, string>();
+    env.set("PATH", "./echo.mjs:/bin");
+    options.cwd = ".";
+    options.env = move(env);
+    const found = spawnSync("echo", [], options);
+    if ((found.status ?? -1) !== 0 || found.errorCode !== null) throw new Error("skip PATH file");
+}
+
 export async function main(): Task<void> {
+    workingDirectory();
     try {
         await execFile("./absent");
         throw new Error("execFile missing succeeded");

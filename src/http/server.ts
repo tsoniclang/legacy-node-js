@@ -1,4 +1,5 @@
-import { observeTask } from "../events/transport";
+import { CloseWait } from "../net/closed";
+import { ListenerHold } from "../events/transport";
 import type {
     Server as NodeServer,
     IncomingMessage as NodeIncomingMessage,
@@ -14,6 +15,7 @@ import { ServerResponse } from "./response";
 import { duplexFromNative } from "./upgrade";
 import {
     ServerHandle,
+    observeServer,
     IncomingMessageHandle,
     ServerResponseHandle,
     createServerNative,
@@ -29,8 +31,7 @@ import {
     closeServer,
     guardServer,
     emitServerError,
-    destroyResponse,
-    destroyIncoming,
+    finishFailedRequest,
     destroyDuplex,
     onRequest,
     onCheckContinue,
@@ -46,9 +47,11 @@ import {
 
 export class Server {
     private readonly handle: ServerHandle;
+    private readonly listeners: ListenerHold;
 
     constructor(handle: owned<ServerHandle>) {
         this.handle = move(handle);
+        this.listeners = new ListenerHold(this.handle.holdListeners());
         guardServer(this.handle.native());
     }
 
@@ -57,6 +60,13 @@ export class Server {
 
     address(): AddressInfo | null {
         return addressInfo(serverAddressFields(this.handle.native()));
+    }
+
+    async closed(): Task<void> {
+        if (!this.handle.isOpen()) return;
+        const wait = new CloseWait();
+        const signal = copy(wait.ready);
+        await wait.wait(this.onClose(move((): void => { signal.wake(); })));
     }
 
     close(): Task<void> { return this.closeTask(); }
@@ -145,12 +155,11 @@ export class Server {
     private async listenTask(port: uint32, host: string | null): Task<AddressInfo> {
         const handle = this.handle;
         checkPort(port);
-        if (handle.wasListened() && !handle.wasClosed()) {
+        if (handle.isOpen()) {
             throw new Error("ERR_SERVER_ALREADY_LISTEN: Listen method has been called more than once without closing");
         }
         const native = handle.native();
         await listenServer(native, port, host);
-        handle.markListening();
         const fields = serverAddressFields(native);
         if (fields === null) {
             throw new Error("ERR_SERVER_NOT_RUNNING: The server has no address");
@@ -161,20 +170,18 @@ export class Server {
     private async closeTask(): Task<void> {
         const handle = this.handle;
         if (handle.wasClosed()) return;
-        if (!handle.wasListened()) {
+        if (!handle.isOpen()) {
             throw new Error("ERR_SERVER_NOT_RUNNING: Server is not running");
         }
         await closeServer(handle.native());
-        handle.markClosed();
     }
 }
 
-function reportServerRequestFailure(server: NodeServer, request: NodeIncomingMessage, response: NodeServerResponse, error: Error): void {
+function reportServerRequestFailure(server: NodeServer, response: NodeServerResponse, error: Error): void {
     try {
         emitServerError(server, error);
     } finally {
-        destroyResponse(response);
-        destroyIncoming(request);
+        finishFailedRequest(response);
     }
 }
 
@@ -191,13 +198,12 @@ function serverRequestSink(server: NodeServer, handler: owned<(request: owned<In
     return move((rawRequest: NodeIncomingMessage, rawResponse: NodeServerResponse) => {
         const request = new IncomingMessage(new IncomingMessageHandle(rawRequest));
         const response = new ServerResponse(new ServerResponseHandle(rawResponse));
-        const failureRequest = rawRequest;
         const failureResponse = rawResponse;
         try {
             const task = callback(move(request), move(response));
-            observeTask(move(task), move((error: Error) => reportServerRequestFailure(server, failureRequest, failureResponse, error)));
+            observeServer(server, move(task), move((error: Error) => reportServerRequestFailure(server, failureResponse, error)));
         } catch (error) {
-            reportServerRequestFailure(server, rawRequest, rawResponse, error);
+            reportServerRequestFailure(server, rawResponse, error);
         }
     });
 }
@@ -210,7 +216,7 @@ function serverUpgradeSink(server: NodeServer, handler: owned<(request: owned<In
         const failureSocket = rawSocket;
         try {
             const task = callback(move(request), move(socket), move(head));
-            observeTask(move(task), move((error: Error) => reportServerSocketFailure(server, failureSocket, error)));
+            observeServer(server, move(task), move((error: Error) => reportServerSocketFailure(server, failureSocket, error)));
         } catch (error) {
             reportServerSocketFailure(server, rawSocket, error);
         }
@@ -221,7 +227,11 @@ function serverClientErrorSink(handler: owned<(error: Error, socket: Duplex) => 
     const callback = move(handler);
     return move((error: Error, rawSocket: NodeDuplex) => {
         const socket = duplexFromNative(rawSocket);
-        callback(error, socket);
+        try { callback(error, socket); }
+        catch (failure) {
+            destroyDuplex(rawSocket);
+            throw move(failure);
+        }
     });
 }
 

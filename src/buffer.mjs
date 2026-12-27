@@ -1,10 +1,10 @@
 import { Buffer, constants, isAscii, isUtf8, transcode } from "node:buffer";
 
 export function byteLengthText(text, encoding) { return Buffer.byteLength(text, encoding); }
-export function encodeText(text, encoding) { return new Uint8Array(Buffer.from(text, encoding)); }
+export function encodeText(text, encoding) { return Buffer.from(text, encoding); }
 export function transcodeBytes(source, from, to) {
     try {
-        return new Uint8Array(transcode(source, from, to));
+        return transcode(source, from, to);
     } catch (error) {
         throw new Error(error.code + ": " + error.message);
     }

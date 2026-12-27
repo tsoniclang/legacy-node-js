@@ -1,6 +1,6 @@
 # node:dgram
 
-UDP sockets (`udp4` and `udp6`). This module owns `RemoteInfo`, `SocketOptions` and `Socket`; `AddressInfo` is owned by `node:net` and imported from there. `EventSubscription` is from `node:events`. A `Socket` owns one bound UDP endpoint; `send` resolves after the datagram is handed to the system, and `onMessage` delivers each received datagram with a copied sender address. No stream object is involved.
+A `Socket` owns one UDP endpoint (`udp4` or `udp6`). This module defines `RemoteInfo`, `SocketOptions` and `Socket`. `AddressInfo` comes from `node:net` and `EventSubscription` from `node:events`.
 
 ## node:dgram
 
@@ -68,14 +68,12 @@ export function createSocket(family: string, messageListener: owned<(message: ow
 export function createSocket(family: string): Socket;
 ```
 
-`AddressInfo` is imported from `node:net`; `EventSubscription` from `node:events`.
-
 ## behavior
 
-- `createSocket` creates an unbound socket. The family is `"udp4"` or `"udp6"`; any other text throws `ERR_INVALID_ARG_VALUE`. `bind` resolves when the address is bound; port `0` selects an ephemeral port and `address()` returns it. Calling `bind` twice rejects with `ERR_SOCKET_ALREADY_BOUND`. A bind failure rejects the task and reaches `onError`.
-- `connect` binds the socket when needed and resolves once the socket is connected; `onConnect` fires once for the same connection. A connected socket receives datagrams only from its peer, and `remoteAddress()` returns a copy of that peer or `null` when not connected. `connect` on an already connected socket fails with `ERR_SOCKET_DGRAM_IS_CONNECTED`; `connect` after close fails with `ERR_SOCKET_DGRAM_NOT_RUNNING`. `disconnect()` clears the peer and returns to the unconnected state; on an unconnected socket it fails with `ERR_SOCKET_DGRAM_NOT_CONNECTED`. A connection failure rejects the task and reaches `onError`.
+- `createSocket` creates an unbound socket. The family is `"udp4"` or `"udp6"`; any other text throws `ERR_INVALID_ARG_VALUE`. `bind` resolves when the address is bound; port `0` selects an ephemeral port and `address()` returns it. Calling `bind` twice rejects with `ERR_SOCKET_ALREADY_BOUND`. A bind failure rejects the task. If Node emits an error event, `onError` also receives it. For example, a port conflict emits an error. A duplicate bind fails without an event.
+- `connect` binds the socket when needed and resolves once the socket is connected; `onConnect` fires once for the same connection. A connected socket receives datagrams only from its peer, and `remoteAddress()` returns a copy of that peer or `null` when not connected. `connect` on an already connected socket fails with `ERR_SOCKET_DGRAM_IS_CONNECTED`; `connect` after close fails with `ERR_SOCKET_DGRAM_NOT_RUNNING`. `disconnect()` clears the peer and returns to the unconnected state; on an unconnected socket it fails with `ERR_SOCKET_DGRAM_NOT_CONNECTED`. Connection failures follow the same task and event rule as bind.
 - `send` takes ownership of its payload; the task resolves with the number of bytes sent once the system accepts the datagram. On an unconnected socket, a destination port is required and `address` defaults to the loopback address of the socket family when omitted; `send` without a destination fails with `ERR_SOCKET_DGRAM_NOT_CONNECTED`. On a connected socket, `send` without a destination uses the connected peer; supplying a port or address fails with `ERR_SOCKET_DGRAM_IS_CONNECTED`. `send` before `bind` auto-binds as in Node when a destination is supplied. A datagram larger than the platform limit rejects with `EMSGSIZE`. Awaiting the send task is the only flow control UDP has. `sendText` encodes UTF-8 then sends the bytes with the same destination overloads as `send`.
-- `address()` returns a copy of the bound address; before any binding it reports the platform error (`EBADF` on Linux). After close it throws `ERR_SOCKET_DGRAM_NOT_RUNNING`. `close()` waits for accepted sends, closes the socket and resolves; a second `close()` rejects with `ERR_SOCKET_DGRAM_NOT_RUNNING`. `isClosed()` becomes true once close starts. Sends attempted after close reject with `ERR_SOCKET_DGRAM_NOT_RUNNING` or the platform socket-closed code. Node decides the last incoming datagram, including while sends drain. The [listener snapshot rule](../io/events.md#ownership-and-dispatch) applies. Every listener for the current datagram still receives it if an earlier listener closes the socket or removes a subscription.
+- `address()` returns a copy of the bound address; before any binding it reports the platform error (`EBADF` on Linux). After close it throws `ERR_SOCKET_DGRAM_NOT_RUNNING`. `close()` waits for accepted sends, closes the socket and resolves; a second `close()` rejects with `ERR_SOCKET_DGRAM_NOT_RUNNING`. `isClosed()` becomes true once close starts. Sends attempted after close reject with `ERR_SOCKET_DGRAM_NOT_RUNNING` or the platform socket-closed code. Node decides the last incoming datagram, including while sends drain. The [native listener rule](../io/events.md#ownership-and-dispatch) applies. Closing the socket allows already attached handlers to finish delivery of the current datagram. Closing an individual subscription prevents any further call to that listener, including one due later in the same dispatch.
 - Send queue counters are available before bind and read zero then. Buffer size operations require an open handle and report platform errors when no buffer exists. Size values are in bytes, queue size is `int64` and queue count is `uint32`. A closed wrapper rejects these operations with `ERR_SOCKET_DGRAM_NOT_RUNNING`.
 - Incoming datagrams are copied into a fresh `uint8[]` before the `onMessage` handler receives them; the handler may keep the array. `RemoteInfo.size` is the byte count. Handlers are called in arrival order. A handler returning a failing `Task` is observed by the wrapper, reported on `onError`, and does not stop later datagrams or become an unobserved rejection. With no `onError` subscriber the wrapper still observes the failure.
 - Message listeners passed to `createSocket` are registered as the first `onMessage` handler. A listener failure follows the same rule as above.
@@ -91,7 +89,7 @@ export function createSocket(family: string): Socket;
 
 ## errors
 
-`bind`, `connect`, `send` and `sendText` report an invalid port through the returned task before changing socket state. Synchronous operations throw at the call. Argument errors include `ERR_SOCKET_BAD_PORT`, `ERR_INVALID_ARG_TYPE`, `ERR_INVALID_ARG_VALUE` and `ERR_OUT_OF_RANGE`. Runtime failures are task failures or `onError` events with the platform code at the start: `EADDRINUSE`, `EADDRNOTAVAIL`, `EMFILE`, `EMSGSIZE`, `ENETUNREACH`, `EHOSTUNREACH`, `EACCES`, `ERR_SOCKET_DGRAM_NOT_RUNNING`, `ERR_SOCKET_ALREADY_BOUND`, `ERR_SOCKET_DGRAM_IS_CONNECTED`, `ERR_SOCKET_DGRAM_NOT_CONNECTED`. Handler failures never crash the process.
+`bind`, `connect`, `send` and `sendText` report an invalid port through the returned task before changing socket state. Synchronous operations throw at the call. Argument errors include `ERR_SOCKET_BAD_PORT`, `ERR_INVALID_ARG_TYPE`, `ERR_INVALID_ARG_VALUE` and `ERR_OUT_OF_RANGE`. Runtime failures are task failures or `onError` events with the platform code at the start: `EADDRINUSE`, `EADDRNOTAVAIL`, `EMFILE`, `EMSGSIZE`, `ENETUNREACH`, `EHOSTUNREACH`, `EACCES`, `ERR_SOCKET_DGRAM_NOT_RUNNING`, `ERR_SOCKET_ALREADY_BOUND`, `ERR_SOCKET_DGRAM_IS_CONNECTED`, `ERR_SOCKET_DGRAM_NOT_CONNECTED`. The wrapper reports message handler failures to `onError`. An exception thrown by an `onError` listener itself goes to the uncaught exception handler.
 
 ## omissions
 
@@ -101,10 +99,16 @@ export function createSocket(family: string): Socket;
 
 ## files and tests
 
-Product paths: `src/dgram.ts`, `src/dgram.mjs`, `src/dgram.rules.json`, `src/dgram/state.ts`, `src/dgram/handles.ts` and the shared `src/events/transport` adapter. Installed cases `dgram/roundtrip.ts`, `dgram/options.ts` and `dgram/close.ts` cover connected and unconnected sends, delivery, addresses, buffer queries, duplicate bind, duplicate close and listener removal. The full test plan follows.
+`src/dgram.ts` and `src/dgram/state.ts` own public operations, port checks, connection state, accepted sends and the close barrier on both targets. The private `src/dgram/platform.ts` owns the JavaScript declarations, listener adapters, option access and queue queries. It uses the shared `src/events/transport` adapter. Installed cases `dgram/roundtrip.ts`, `dgram/options.ts` and `dgram/close.ts` cover connected and unconnected sends, delivery, addresses, buffer queries, duplicate bind, duplicate close and listener removal. The full test plan follows.
 
 - two sockets on port 0 send bytes and text; received bytes are copied and `RemoteInfo` address/port/size match.
-- IPv6 loopback round-trip when available; otherwise the runner records a clear skip outcome.
+- In the installed `dgram/limits.ts` client, send empty and maximum-size
+  datagrams on IPv4 and IPv6 loopback. Check the length, sender metadata and both
+  edge bytes of every nonempty packet. Linux accepts 65,507 bytes on IPv4 and 65,527
+  on IPv6. Check rejection one byte above each limit and explicitly
+  check that 65,508 still works on IPv6. On macOS the default UDP
+  datagram limit is 9,216 bytes for both families. Check both limits
+  against the host, then send a small packet on the same socket.
 - `address()` reports a non-zero assigned port; binding twice rejects with `ERR_SOCKET_ALREADY_BOUND`.
 - send auto-binds and delivers a datagram.
 - oversized datagram rejects the send task with `EMSGSIZE`.
@@ -124,10 +128,10 @@ Product paths: `src/dgram.ts`, `src/dgram.mjs`, `src/dgram.rules.json`, `src/dgr
 
 ## JavaScript implementation
 
-Use Promises for native waits and observe every asynchronous handler per design section 8. Registration and value access are synchronous. Native helpers adapt the uncopied socket options object, the callback-based `send` result, the dynamic bound-address record and fixed event shapes.
+Use Promises for native waits and observe every asynchronous handler per design section 8. Registration and value access are synchronous. Native helpers adapt the `send` callback, the bound address and event arguments.
 
-`src/dgram.mjs` with `src/dgram.rules.json`:
-- `createSocketNative(family, reuseAddr, ipv6Only, recvBufferSize, sendBufferSize): native dgram.Socket` builds Node's plain options object and calls `dgram.createSocket`. The family is already checked by Tsonic. Buffer sizes are applied on bind.
+The native functions live in `src/dgram/platform.mjs` with rules in `src/dgram/platform.rules.json`.
+- `createSocketNative(family, reuseAddr, ipv6Only, recvBufferSize, sendBufferSize): native dgram.Socket` builds Node's plain options object and calls `dgram.createSocket`. It installs a fallback error listener so Node can deliver an error event even without a user listener. The family is already checked by Tsonic. Buffer sizes are applied on bind.
 - `bindNative` starts bind after installing the same event listeners as
   `connectNative`. Each returns a task with synchronous and event failures
   mapped to the Node code. Node detects duplicate binds. No binding or
@@ -136,8 +140,8 @@ Use Promises for native waits and observe every asynchronous handler per design 
   Node error codes. They cannot reenter a user listener.
 - The native send and connect operations return Promises directly. Node retains the transferred byte array until it completes the send. The adapter maps callback errors to rejections, and the socket tracks outstanding sends for close. A null port selects the connected overload.
 - `boundFields` and `peerFields` each obtain a single `AddressFields` record from Node. A disconnected socket gives null from Tsonic before querying the peer. The record and the public `AddressInfo` value belong to `node:net`.
-- `onMessageNative(nativeSocket, sink(message: native buffer, address: string, family: string, port: uint32, size: uint32): void): () => void` attaches the fixed `message` event and extracts the sender fields in native glue so no dynamic `RemoteInfo` record crosses the boundary. `onConnectNative`, `onListeningNative`, `onErrorNative` and `onCloseNative` use the same fixed-shape sink pattern. Each returns a remover `() => void`; the wrapper copies `message` into `uint8[]` and starts/observes the handler `Task`. Buffer size and queue methods call the described Node methods directly.
-- Each entry in `dgram.rules.json` fixes inputs, `thread: "program"`, `requires: "nothing"`, whether the synchronous Node call can throw and reentry according to actual listener invocation. No caching, state, timers or second socket implementation.
+- `onMessageNative` attaches the fixed `message` event and extracts the sender fields in native glue so no dynamic `RemoteInfo` record crosses the boundary. `onConnectNative`, `onListeningNative`, `onErrorNative` and `onCloseNative` use the same fixed-shape sink pattern. Each returns a remover `() => void`. The wrapper copies the incoming `Slice<uint8>` to `uint8[]` and observes the handler task. Buffer size and queue methods call the described Node methods directly.
+- Each entry in `platform.rules.json` fixes inputs, `thread: "program"`, `requires: "nothing"`, whether the synchronous Node call can throw and reentry according to actual listener invocation. No caching, state, timers or second socket implementation.
 
 
 ### Construction boundary
@@ -162,14 +166,19 @@ closes the socket. Check both byte values, a single close event and no
 delivery after that event. The platform test also removes one listener
 from the other during delivery.
 
+A UDP socket ends once. Its error registrations wait for both close
+and completion of the last observed message handler.
+
 ### Files of dgram
 
+- `contract/cases/dgram/limits.out`, `contract/cases/dgram/limits.ts`
 - `contract/cases/dgram/close-during-delivery.out`, `contract/cases/dgram/close-during-delivery.ts`
 - `contract/cases/dgram/delivery.out`, `contract/cases/dgram/delivery.ts`
 - `contract/cases/dgram/lifecycle.out`, `contract/cases/dgram/lifecycle.ts`
 - `contract/cases/dgram/close.out`, `contract/cases/dgram/close.ts`
 - `contract/cases/dgram/options.out`, `contract/cases/dgram/options.ts`
 - `contract/cases/dgram/roundtrip.out`, `contract/cases/dgram/roundtrip.ts`
-- `src/dgram.mjs`, `src/dgram.rules.json`, `src/dgram.ts`
+- `src/dgram.ts`
+- `src/dgram/platform.ts`, `src/dgram/platform.mjs`, `src/dgram/platform.rules.json`
 - `src/dgram/handles.ts`
 - `src/dgram/state.ts`

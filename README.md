@@ -1,13 +1,21 @@
 # @tsonic/node-js
 
+Use Node 26.13.1 or later in the 26 series on Linux x64 with glibc 2.38 or later, or macOS 13.5 or later on Apple silicon. Keep optional dependencies enabled so npm can select the native compiler. [Set up the project](https://github.com/tsoniclang/tsonic/blob/main/docs/handbook/start/install.md).
+
+`npm install @tsonic/node-js`
+
 This package provides the `node:` modules for [Tsonic](https://github.com/tsoniclang/tsonic) programs that run on Node.js.
-This package requires Node.js 26.13.1 or later.
+
+Keep the `node:path` import when switching targets. Install the
+[matching package for JavaScript, Mojo, C# or Rust](https://github.com/tsoniclang/tsonic/blob/main/docs/handbook/modules/packages.md#match-the-import-to-the-package)
+for Tsonic 0.3.0.
 
 ## Read a file
 
-Install the library in your Tsonic project.
+Install the compiler and the library in your Tsonic project.
 
 ```sh
+npm install --save-dev tsonic @tsonic/javascript
 npm install @tsonic/node-js
 ```
 
@@ -26,7 +34,7 @@ export function main(): void {
 Build the project and pass it a file to read.
 
 ```sh
-tsonic-js build
+npx tsonic build js
 node out/js/start.mjs package.json
 ```
 
@@ -50,14 +58,4 @@ The scope pages list the implemented declarations, including their argument type
 | Networking | `dns`, `dns/promises`, `net`, `dgram`, `tls`, `http`, `https`, `http2` |
 | Data and utilities | `assert`, `assert/strict`, `crypto`, `querystring`, `url`, `util`, `zlib` |
 
-See the [main scope](docs/scope.md), [host modules](docs/scope/host.md), [input and output](docs/scope/io.md) and [networking](docs/scope/net.md). The [design](docs/HLD.md) explains how the library maps these APIs to the host platform.
-
-## Run the tests
-
-Run `npm ci --ignore-scripts` and `npm test` in this package. The tests compare the scope pages with the public declarations, build each program in `contract/cases` as a separate client, run it and compare its output with the expected result.
-
-The tests use `tsonic-js` on your path. To test a local build, set `TSONIC_JS` to the absolute path of its `dist/start.mjs` file.
-
-## License
-
-See [LICENSE](LICENSE).
+See the [main scope](https://github.com/tsoniclang/node-js/blob/main/docs/scope.md), [host modules](https://github.com/tsoniclang/node-js/blob/main/docs/scope/host.md), [input and output](https://github.com/tsoniclang/node-js/blob/main/docs/scope/io.md) and [networking](https://github.com/tsoniclang/node-js/blob/main/docs/scope/net.md). The [design](https://github.com/tsoniclang/node-js/blob/main/docs/HLD.md) explains how the library maps these APIs to the host platform.

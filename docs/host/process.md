@@ -5,10 +5,10 @@ Product tree:
     src/process.ts               public node:process
     src/process/streams.ts       internal: shared stream wrappers for process stdio
     src/process/events.ts        internal: typed process listeners and EventSubscription wiring
-    src/process/native.ts        internal platform declarations
+    src/process/native.ts        internal platform declarations and Number conversions
     src/process/native.mjs       stream handles and platform records
     src/process/native.rules.json   contracts for the internal operations
-    src/process/values.ts        snapshot values, integral conversions and environment validation
+    src/process/values.ts        snapshot values and environment validation
     src/process.mjs              environment, warnings, signals and standard stream helpers
     src/process.rules.json       contracts for declarations in process.ts
     docs/host/process.md
@@ -182,6 +182,9 @@ export function umask(mask: uint32): uint32;
 
 ### JavaScript implementation
 
+`initGroups` takes the user and group each as `string | uint32`. The
+platform accepts either name or number independently.
+
 `src/process.mjs` adapts the live environment, process events, warnings
 and terminal data. The environment, event and warning declarations in
 `src/process.ts` use `src/process.rules.json`. The stream declarations in
@@ -212,6 +215,14 @@ subscription uses EventSubscription and its native remover.
 An existing signal can still reject listener registration. The adapter
 preserves the platform error code, including EINVAL. Nothing runs at import.
 
+Use `subscribe` for process events through exit and for stream events
+through source close. Subscription close ends its own captured listener
+once, including when another wrapper keeps the underlying stream open.
+Check captured values for a signal, warning, drain and resize without
+emitting an event. Also check input and output errors, uncaught exceptions
+and rejections. A rejected registration ends the callback before returning
+the error.
+
 ### Behavior and contract
 
 - `WriteStream.write(text): void` is synchronous. Asynchronous writers use the byte overload with `Task<void>` and `writable()` returns the shared `node:stream` `Writable` over the same process output. `write` takes `owned<uint8[]>` because the platform may keep the buffer until flush; the shared stream adapter retains the owned bytes until completion.
@@ -223,7 +234,7 @@ preserves the platform error code, including EINVAL. Nothing runs at import.
   supports terminal dimensions, color depth and cursor control. The stream
   views are for byte I/O. They do not expose terminal state.
   Closing a wrapper leaves the descriptor and raw mode owned by the process.
-- `WarningOptions` fields default to `null`: `type` null uses Node's default warning type, `code` and `detail` null mean absent. `emitWarning` delivers each warning to registered `onWarning` listeners on the program thread as an `Error` message plus the resolved type, code or `null`, and detail or `null`; without a listener Node's default warning output remains. Wrong option types fail with `ERR_INVALID_ARG_TYPE`, invalid text fails with `ERR_INVALID_ARG_VALUE`, and a listener failure is observed without becoming an unobserved rejection.
+- `WarningOptions` fields default to `null`: `type` null uses Node's default warning type, `code` and `detail` null mean absent. `emitWarning` delivers each warning to registered `onWarning` listeners on the program thread as an `Error` message plus the resolved type, code or `null`, and detail or `null`. Node's built-in warning reporter runs before user listeners even if a listener is present. A listener installed during delivery first sees the next warning. An Error argument supplies its own name, code and detail, ignoring the supplied options. Wrong option types fail with `ERR_INVALID_ARG_TYPE`, invalid text fails with `ERR_INVALID_ARG_VALUE`, and a listener failure is observed without becoming an unobserved rejection.
 - `resourceUsage()` returns a copied snapshot whose CPU times are microseconds, `maxRSS` is kilobytes and size fields are bytes; fault, I/O, IPC, signal and context-switch fields are counts. `availableMemory()` and `constrainedMemory()` return bytes as `int64`; `constrainedMemory()` returns `0` when the platform reports no memory constraint. `threadCpuUsage()` returns the current thread's microsecond user/system snapshot and `threadCpuUsage(previous)` subtracts the previous snapshot in the same way as `cpuUsage`. Values beyond the checked `int64` range fail with `ERR_OUT_OF_RANGE`.
 - `getuid`, `geteuid`, `getgid`, `getegid` return current `uint32` ids and `getgroups` returns a copied `uint32[]`. `setuid`, `seteuid`, `setgid`, `setegid` accept a `uint32` id or a user/group name, `setgroups` accepts ids or names, and `initgroups` accepts a user id or name plus a group id or name. Each changes the process credentials or throws Node's or the platform's `Error` with its code at the start; no wrapper-invented `ENOSYS` is promised.
 - `abort()` follows the `exit` thread rule: outside the first thread it fails with `ERR_WORKER_UNSUPPORTED_OPERATION`; on the first thread it terminates the program with the platform abort signal and never returns.
@@ -262,13 +273,16 @@ following checks.
 - Write text and bytes to the standard outputs, read input to EOF and
   check errors after closing. Closing each wrapper leaves the process
   descriptor available. Exercise terminal dimensions, resize unsubscribe,
-  raw mode and non-terminal errors. Record a skip when a pseudo-terminal
-  is unavailable.
+  raw mode and non-terminal errors. On Linux run the installed status
+  client in a pseudo-terminal, set the input raw and exit with status
+  zero. Compare every saved terminal flag with the state after exit.
+  Also check nested exit from an exit listener.
 - Verify monotonic time, memory and resource usage, available and
   constrained memory, CPU snapshots and differences, thread CPU time
   and user and group lookup failures.
 - Exercise signal rejection and ignored signals, exit notification,
-  uncaught exceptions, unhandled rejections, warning options and
+  uncaught exceptions, unhandled rejections, warning options, registration
+  during the first warning with delivery on the next five warnings, and
   subscription removal. Compare the POSIX mask round trip and the
   Windows result with Node.
 
@@ -305,6 +319,9 @@ Reading the current mask uses the no-argument form, also in a worker.
 
 ### Files of process
 
+- `contract/cases/process/streams-release.out`, `contract/cases/process/streams-release.ts`
+- `contract/cases/process/warning-release.out`, `contract/cases/process/warning-release.ts`
+- `contract/cases/process/signal-release.out`, `contract/cases/process/signal-release.ts`
 - `contract/cases/process/env.out`, `contract/cases/process/env.ts`
 - `contract/cases/process/handles.out`, `contract/cases/process/handles.ts`
 - `contract/cases/process/pipes.out`, `contract/cases/process/pipes.ts`

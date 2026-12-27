@@ -1,14 +1,5 @@
 ## node:perf_hooks
 
-Product tree:
-
-    src/perf_hooks.ts             public node:perf_hooks
-    src/perf_hooks/entries.ts     internal: converts described Node performance entries to PerformanceEntry values
-    src/perf_hooks.mjs and .rules.json      typed option objects and utilization input
-    src/perf_hooks/entries.mjs and .rules.json    text detail extraction
-    docs/host/perf_hooks.md
-    contract/cases/perf_hooks/     timeline, observer and histogram clients
-
 The entries module defines private records for the described Performance and IntervalHistogram handles. Their platform objects cannot appear in public inputs. Use direct calls for their operations except where the reader cannot express an option record, a dynamic entry type, a previous utilization value or the detail of an entry. Node owns observer state, filtering of the timeline, timing and histogram collection. Only the callback list needs to filter a stored snapshot.
 
 ```ts
@@ -120,8 +111,7 @@ export function eventLoopUtilization(previous: EventLoopUtilization): EventLoopU
 
 ### Tests
 
-The installed clients under `contract/cases/perf_hooks/` are `marks.ts`,
-`measures.ts`, `observer.ts`, `records.ts` and `loop.ts`. Check record constructors,
+Check record constructors,
 option values, monotonic time and
 origin, marks and measures with and without options, detail copies,
 named and numeric endpoints, missing names, conflicting inputs and
@@ -132,6 +122,12 @@ Check both histogram resolutions, live statistics, enable, disable,
 reset and percentile limits. Import must have no side effects.
 
 ### Construction boundary
+
+The record types and checks on paired endpoints in `src/perf_hooks/records.ts`
+are shared between providers. `src/perf_hooks.mjs` borrows
+`MeasureOptions` for one call. It selects the named or numeric
+endpoints and builds a fresh options object for Node. It retains
+no reference to the caller’s object.
 
 The handle inputs of factory-created classes belong to the private module
 `src/perf_hooks/entries.ts`. Only this package can name them. The constructor
@@ -146,10 +142,13 @@ throw. Unsupported entry names select no events.
 
 ### Files of perf_hooks
 
+- `contract/cases/perf_hooks/history.out`, `contract/cases/perf_hooks/history.ts`
 - `contract/cases/perf_hooks/loop.out`, `contract/cases/perf_hooks/loop.ts`
 - `contract/cases/perf_hooks/marks.out`, `contract/cases/perf_hooks/marks.ts`
 - `contract/cases/perf_hooks/measures.out`, `contract/cases/perf_hooks/measures.ts`
 - `contract/cases/perf_hooks/observer.out`, `contract/cases/perf_hooks/observer.ts`
 - `contract/cases/perf_hooks/records.out`, `contract/cases/perf_hooks/records.ts`
+- `contract/cases/perf_hooks/sampling.out`, `contract/cases/perf_hooks/sampling.ts`
 - `src/perf_hooks.mjs`, `src/perf_hooks.rules.json`, `src/perf_hooks.ts`
 - `src/perf_hooks/entries.mjs`, `src/perf_hooks/entries.rules.json`, `src/perf_hooks/entries.ts`
+- `src/perf_hooks/records.ts`

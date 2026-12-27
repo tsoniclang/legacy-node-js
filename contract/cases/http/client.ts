@@ -74,8 +74,7 @@ async function abort(port: uint32): Task<void> {
         await move(response);
         throw new Error("aborted request produced response");
     } catch (error) {
-        // Node closes before emitting abort when there is no socket yet.
-        if (!error.message.startsWith("ERR_STREAM_PREMATURE_CLOSE:")) throw move(error);
+        if (error.message !== "ECONNRESET: The request was aborted") throw move(error);
     }
     if (await move(done) !== "ok") throw new Error("missing close");
     if (await move(aborted) !== "ok") throw new Error("missing abort");
@@ -122,7 +121,7 @@ async function withHeaders(port: uint32, agent: Agent): Task<void> {
     let postOptions = new RequestOptions("127.0.0.1", port);
     postOptions.method = "POST";
     postOptions.path = "/post";
-    postOptions.agent = agent;
+    postOptions.agent = copy(agent);
     const post = request(postOptions);
     post.setHeader("x-single", "one");
     if ((post.getHeader("x-single") ?? "") !== "one") throw new Error("getHeader");

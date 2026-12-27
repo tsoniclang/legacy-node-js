@@ -1,15 +1,16 @@
+import type { ListenerGroup } from "../events/transport";
 import type { Server as NodeServer, Socket as NodeSocket } from "net";
 
 export declare class ServerHandle implements ImplicitlyCopyable {
+    holdListeners(): ListenerGroup;
     constructor(server: NodeServer);
     native(): NodeServer;
-    markListening(): void;
-    wasListened(): boolean;
-    markClosed(): void;
+    isOpen(): boolean;
     wasClosed(): boolean;
 }
 
 export declare class SocketHandle implements ImplicitlyCopyable {
+    holdListeners(): ListenerGroup;
     constructor(socket: NodeSocket);
     native(): NodeSocket;
     decodeWrite(data: Slice<uint8>): string;
@@ -25,4 +26,3 @@ export declare class BlockListHandle implements ImplicitlyCopyable {
 }
 
 export declare function blockRules(handle: BlockListHandle): string[];
-export declare function coded(error: owned<Error>): Error;

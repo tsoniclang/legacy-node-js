@@ -1,6 +1,6 @@
 {
   "name": "@tsonic/node-js",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "The modules node:fs, node:path, node:os and others for programs in Tsonic.",
   "license": "MIT",
   "type": "module",
@@ -19,7 +19,7 @@
     "access": "public"
   },
   "scripts": {
-    "test": "node test/contract/structure.mjs && node test/contract/scope.mjs && node test/platform/streams.mjs && node test/platform/process.mjs && node test/platform/network.mjs && node test/platform/http.mjs && node test/support/run.mjs"
+    "test": "node test/contract/structure.mjs && node test/contract/scope.mjs && node test/platform/callbacks.mjs && node test/support/run.mjs --platform && node test/platform/streams.mjs && node test/platform/process.mjs && node test/platform/network.mjs && node test/platform/http.mjs && node test/support/run.mjs"
   },
   "dependencies": {
     "@types/node": "25.9.1"

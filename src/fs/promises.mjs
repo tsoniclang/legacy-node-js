@@ -1,6 +1,7 @@
 import { coded } from "../events/transport.mjs";
 import { statRecord, entryRecord } from "./from-node.mjs";
 import {
+    appendFile,
     chmod as nodeChmod,
     cp as nodeCp,
     glob as nodeGlob,
@@ -11,8 +12,13 @@ import {
     readFile,
     readdir as nodeReaddir,
     statfs as nodeStatfs,
-    utimes as nodeUtimes
+    utimes as nodeUtimes,
+    writeFile
 } from "fs/promises";
+
+export function readBytesNative(path) { return readFile(path); }
+export function writeBytesNative(path, data) { return writeFile(path, data); }
+export function appendBytesNative(path, data) { return appendFile(path, data); }
 
 export async function readTextNative(path, encoding) {
     try { return await readFile(path, encoding); }
@@ -81,18 +87,9 @@ export async function utimesNative(path, follow, atimeSeconds, mtimeSeconds) {
     }
 }
 
-export async function cpNative(
-    from,
-    to,
-    recursive,
-    dereference,
-    force,
-    errorOnExist,
-    preserveTimestamps,
-    verbatimSymlinks
-) {
+export async function cpNative(from, to, settings) {
     try {
-        await nodeCp(from, to, { recursive, dereference, force, errorOnExist, preserveTimestamps, verbatimSymlinks });
+        await nodeCp(from, to, settings);
     } catch (error) {
         throw coded(error);
     }

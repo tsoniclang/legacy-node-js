@@ -1,5 +1,5 @@
 import { Worker, WorkerOptions, isMainThread, parentPort, workerData } from "node:worker_threads";
-import { stdout, stdin, exit as exitProcess, abort, setuid, setgid, seteuid, setegid, setgroups, initgroups } from "node:process";
+import { argv, stdout, stdin, exit as exitProcess, abort, setuid, setgid, seteuid, setegid, setgroups, initgroups } from "node:process";
 import { EventEmitter, once } from "node:events";
 import { text } from "node:stream/consumers";
 
@@ -61,28 +61,14 @@ async function workerInput(): Task<void> {
     if (!view.isClosed() || !input.destroyed() || !input.isClosed()) throw new Error("open after close");
 }
 
-export async function main(): Task<void> {
-    if (!isMainThread()) {
-        workerBoundary();
-        await workerInput();
-        const data = workerData();
-        if (!is<string>(data)) throw new Error("missing data");
-        const first = parentPort();
-        const second = parentPort();
-        if (first === null || second === null) throw new Error("missing parent");
-        first.close();
-        if (!second.isClosed()) throw new Error("aliases disagree");
-        second.close();
-        stdout().write(data);
-        return;
-    }
+async function parent(): Task<void> {
     const signal = new Shared<EventEmitter<string>>(new EventEmitter<string>());
     const exitLink = signal.weak();
     let options = new WorkerOptions();
     options.workerData = "stdout from worker";
     options.stdout = true;
     options.stdin = true;
-    const worker = new Worker("./out/js/start.mjs", options);
+    const worker = new Worker(argv()[1], options);
     const exit = worker.onExit(move((code: int32): void => {
         const live = exitLink.upgrade();
         if (live !== null) live.value.emit("exit", code === 0 ? "ok" : "error");
@@ -132,4 +118,22 @@ export async function main(): Task<void> {
     }
     fail.close();
     stdout().write("missing entry\n");
+}
+
+export async function main(): Task<void> {
+    if (!isMainThread()) {
+        workerBoundary();
+        await workerInput();
+        const data = workerData();
+        if (!is<string>(data)) throw new Error("missing data");
+        const first = parentPort();
+        const second = parentPort();
+        if (first === null || second === null) throw new Error("missing parent");
+        first.close();
+        if (!second.isClosed()) throw new Error("aliases disagree");
+        second.close();
+        stdout().write(data);
+        return;
+    }
+    await parent();
 }

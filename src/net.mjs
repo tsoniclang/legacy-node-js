@@ -1,6 +1,9 @@
+import { subscribeFailure, trackCompletion } from "./events/transport.mjs";
+export { observeSource as observeSocket } from "./events/transport.mjs";
+export { observeSource as observeServer } from "./events/transport.mjs";
 import { finishOnce, coded, premature, writeFailure, subscribe } from "./events/transport.mjs";
 import { createServer as nodeCreateServer, connect as nodeConnect } from "net";
-import { finished as nodeFinished } from "stream/promises";
+export { waitCompletion as finishedSocket } from "./events/transport.mjs";
 
 export function createServerNode(allowHalfOpen, pauseOnConnect, keepAlive, keepAliveInitialDelay) {
     const options = {};
@@ -11,7 +14,8 @@ export function createServerNode(allowHalfOpen, pauseOnConnect, keepAlive, keepA
     return nodeCreateServer(options);
 }
 
-function connectOptions(host, port, localAddress, localPort, family, autoSelectFamily, autoSelectFamilyAttemptTimeout) {
+function connectOptions(fields) {
+    const { host, port, localAddress, localPort, family, autoSelectFamily, autoSelectFamilyAttemptTimeout } = fields;
     const options = { host: host, port: port };
     if (localAddress !== null) {
         options.localAddress = localAddress;
@@ -31,17 +35,9 @@ function connectOptions(host, port, localAddress, localPort, family, autoSelectF
     return options;
 }
 
-export function connectNode(host, port, localAddress, localPort, family, autoSelectFamily, autoSelectFamilyAttemptTimeout) {
+export function connectNode(fields) {
     try {
-        return nodeConnect(connectOptions(
-            host,
-            port,
-            localAddress,
-            localPort,
-            family,
-            autoSelectFamily,
-            autoSelectFamilyAttemptTimeout
-        ));
+        return nodeConnect(connectOptions(fields));
     } catch (error) {
         throw coded(error);
     }
@@ -51,17 +47,10 @@ export function connectPathNode(path) {
     return nodeConnect({ path });
 }
 
-export function connectSocketNode(socket, host, port, localAddress, localPort, family, autoSelectFamily, autoSelectFamilyAttemptTimeout) {
+export function connectSocketNode(socket, fields) {
     try {
-        socket.connect(connectOptions(
-            host,
-            port,
-            localAddress,
-            localPort,
-            family,
-            autoSelectFamily,
-            autoSelectFamilyAttemptTimeout
-        ));
+        socket.connect(connectOptions(fields));
+        trackCompletion(socket);
     } catch (error) {
         throw coded(error);
     }
@@ -69,6 +58,7 @@ export function connectSocketNode(socket, host, port, localAddress, localPort, f
 
 export function connectSocketPathNode(socket, path) {
     socket.connect({ path });
+    trackCompletion(socket);
 }
 
 export function waitConnect(socket) {
@@ -112,10 +102,6 @@ export function waitConnect(socket) {
 
 export function waitListening(server) {
     return new Promise((resolve, reject) => {
-        if (server.listening) {
-            resolve();
-            return;
-        }
         const finish = finishOnce(resolve, reject, cleanup);
         function cleanup() {
             server.removeListener("listening", onListening);
@@ -192,7 +178,10 @@ export function socketIsDestroyed(socket) { return socket.destroyed === true; }
 export function socketBytesRead(socket) { return socket.bytesRead; }
 export function socketBytesWritten(socket) { return socket.bytesWritten; }
 
-export function socketStream(socket) { return socket; }
+export function socketStream(socket) {
+    trackCompletion(socket);
+    return socket;
+}
 
 function writeChunk(socket, chunk) {
     return new Promise((resolve, reject) => {
@@ -274,53 +263,40 @@ export function endSocket(socket) {
     });
 }
 
-export function finishedSocket(socket) {
-    return nodeFinished(socket, { cleanup: true }).then(() => undefined, (error) => Promise.reject(coded(error)));
-}
-
 export function onConnection(server, sink) {
-    const listener = (socket) => sink(socket);
-    return subscribe(server, "connection", listener);
+    return subscribe(server, "connection", sink);
 }
 
 export function onServerListening(server, sink) {
-    const listener = () => sink();
-    return subscribe(server, "listening", listener);
+    return subscribe(server, "listening", sink);
 }
 
 export function onServerError(server, sink) {
-    const listener = (error) => sink(coded(error));
-    return subscribe(server, "error", listener);
+    return subscribeFailure(server, sink);
 }
 
 export function onServerClose(server, sink) {
-    const listener = () => sink();
-    return subscribe(server, "close", listener);
+    return subscribe(server, "close", sink);
 }
 
 export function onSocketConnect(socket, sink) {
-    const listener = () => sink();
-    return subscribe(socket, "connect", listener);
+    return subscribe(socket, "connect", sink);
 }
 
 export function onSocketClose(socket, sink) {
-    const listener = (hadError) => sink(hadError === true);
-    return subscribe(socket, "close", listener);
+    return subscribe(socket, "close", sink, (call, hadError) => call(hadError === true));
 }
 
 export function onSocketError(socket, sink) {
-    const listener = (error) => sink(coded(error));
-    return subscribe(socket, "error", listener);
+    return subscribeFailure(socket, sink);
 }
 
 export function onSocketTimeout(socket, sink) {
-    const listener = () => sink();
-    return subscribe(socket, "timeout", listener);
+    return subscribe(socket, "timeout", sink);
 }
 
 export function onSocketDrain(socket, sink) {
-    const listener = () => sink();
-    return subscribe(socket, "drain", listener);
+    return subscribe(socket, "drain", sink);
 }
 
 export function guardServer(server) { server.on("error", () => {}); }

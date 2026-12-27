@@ -1,34 +1,21 @@
+import {
+    closeSession,
+    sendPing,
+    localSettings,
+    remoteSettings,
+    requestStream,
+    subscribeSessionSettings,
+    subscribeSessionGoaway,
+    subscribeSessionTimeout,
+    subscribeSessionError,
+    subscribeSessionClose
+} from "./session";
 import { EventSubscription } from "../events";
 import { Headers } from "../http/headers";
-import { SessionPlatform, StreamPlatform, destroySession, setSessionTimeout } from "./handles";
+import { SessionPlatform, destroySession, setSessionTimeout } from "./handles";
 import { snapshotHeaders } from "./headers";
 import { ClientSessionRequestOptions, Settings, SettingsSnapshot, settingsOf } from "./options";
 import { ClientHttp2Stream } from "./streams";
-
-declare function guardSession(session: SessionPlatform): void;
-declare function closeSession(session: SessionPlatform): Task<void>;
-declare function sendPing(session: SessionPlatform, payload: owned<uint8[] | null>): Task<void>;
-declare function localSettings(session: SessionPlatform): SettingsSnapshot;
-declare function remoteSettings(session: SessionPlatform): SettingsSnapshot;
-declare function requestStream(
-    session: SessionPlatform,
-    names: string[],
-    values: string[][],
-    endStream: boolean | null,
-    exclusive: boolean | null,
-    waitForTrailers: boolean | null
-): StreamPlatform;
-declare function onSessionSettings(
-    session: SessionPlatform,
-    sink: owned<(settings: SettingsSnapshot) => void>
-): origins<() => void, sink>;
-declare function onSessionGoaway(
-    session: SessionPlatform,
-    sink: owned<(errorCode: uint32, lastStreamID: uint32, opaqueData: owned<uint8[]>) => void>
-): origins<() => void, sink>;
-declare function onSessionTimeout(session: SessionPlatform, sink: owned<() => void>): origins<() => void, sink>;
-declare function onSessionError(session: SessionPlatform, sink: owned<(error: Error) => void>): origins<() => void, sink>;
-declare function onSessionClose(session: SessionPlatform, sink: owned<() => void>): origins<() => void, sink>;
 
 function settingsSink(
     handler: owned<(settings: owned<Settings>) => void>
@@ -42,20 +29,16 @@ export class ClientHttp2Session {
 
     constructor(handle: owned<SessionPlatform>) {
         this.handle = move(handle);
-        guardSession(this.handle);
     }
 
     request(headers: Headers, options: ClientSessionRequestOptions): ClientHttp2Stream {
         const snapshot = snapshotHeaders(headers);
-        const native = requestStream(
-            this.handle,
-            snapshot.names,
-            snapshot.values,
-            options.endStream,
-            options.exclusive,
-            options.waitForTrailers
-        );
-        const stream = new ClientHttp2Stream(native);
+        const native = requestStream(this.handle, snapshot.names, snapshot.values, {
+            endStream: options.endStream,
+            exclusive: options.exclusive,
+            waitForTrailers: options.waitForTrailers
+        });
+        const stream = new ClientHttp2Stream(move(native));
         if (options.timeout !== null) {
             stream.setTimeout(options.timeout);
         }
@@ -76,33 +59,25 @@ export class ClientHttp2Session {
 
     onSettings(handler: owned<(settings: owned<Settings>) => void>): origins<EventSubscription, handler> {
         const sink = settingsSink(move(handler));
-        const remove = onSessionSettings(this.handle, move(sink));
-        return new EventSubscription(move(remove));
+        return subscribeSessionSettings(this.handle, move(sink));
     }
 
     onGoaway(
         handler: owned<(errorCode: uint32, lastStreamID: uint32, opaqueData: owned<uint8[]>) => void>
     ): origins<EventSubscription, handler> {
-        const remove = onSessionGoaway(this.handle, move(handler));
-        return new EventSubscription(move(remove));
+        return subscribeSessionGoaway(this.handle, move(handler));
     }
 
     onTimeout(handler: owned<() => void>): origins<EventSubscription, handler> {
-        const callback = move(handler);
-        const remove = onSessionTimeout(this.handle, move(callback));
-        return new EventSubscription(move(remove));
+        return subscribeSessionTimeout(this.handle, move(handler));
     }
 
     onError(handler: owned<(error: Error) => void>): origins<EventSubscription, handler> {
-        const callback = move(handler);
-        const remove = onSessionError(this.handle, move(callback));
-        return new EventSubscription(move(remove));
+        return subscribeSessionError(this.handle, move(handler));
     }
 
     onClose(handler: owned<() => void>): origins<EventSubscription, handler> {
-        const callback = move(handler);
-        const remove = onSessionClose(this.handle, move(callback));
-        return new EventSubscription(move(remove));
+        return subscribeSessionClose(this.handle, move(handler));
     }
 }
 
@@ -111,7 +86,6 @@ export class ServerHttp2Session {
 
     constructor(handle: owned<SessionPlatform>) {
         this.handle = move(handle);
-        guardSession(this.handle);
     }
 
     ping(): Task<void> { return sendPing(this.handle, null); }
@@ -124,32 +98,24 @@ export class ServerHttp2Session {
 
     onSettings(handler: owned<(settings: owned<Settings>) => void>): origins<EventSubscription, handler> {
         const sink = settingsSink(move(handler));
-        const remove = onSessionSettings(this.handle, move(sink));
-        return new EventSubscription(move(remove));
+        return subscribeSessionSettings(this.handle, move(sink));
     }
 
     onGoaway(
         handler: owned<(errorCode: uint32, lastStreamID: uint32, opaqueData: owned<uint8[]>) => void>
     ): origins<EventSubscription, handler> {
-        const remove = onSessionGoaway(this.handle, move(handler));
-        return new EventSubscription(move(remove));
+        return subscribeSessionGoaway(this.handle, move(handler));
     }
 
     onTimeout(handler: owned<() => void>): origins<EventSubscription, handler> {
-        const callback = move(handler);
-        const remove = onSessionTimeout(this.handle, move(callback));
-        return new EventSubscription(move(remove));
+        return subscribeSessionTimeout(this.handle, move(handler));
     }
 
     onError(handler: owned<(error: Error) => void>): origins<EventSubscription, handler> {
-        const callback = move(handler);
-        const remove = onSessionError(this.handle, move(callback));
-        return new EventSubscription(move(remove));
+        return subscribeSessionError(this.handle, move(handler));
     }
 
     onClose(handler: owned<() => void>): origins<EventSubscription, handler> {
-        const callback = move(handler);
-        const remove = onSessionClose(this.handle, move(callback));
-        return new EventSubscription(move(remove));
+        return subscribeSessionClose(this.handle, move(handler));
     }
 }

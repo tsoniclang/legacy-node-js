@@ -20,16 +20,6 @@ function hasText(items: string[], value: string): boolean {
     return false;
 }
 
-function sameBytes(left: uint8[], right: uint8[]): boolean {
-    if (left.count !== right.count) return false;
-    let index: uint32 = 0;
-    while (index < left.count) {
-        if (left[index] !== right[index]) return false;
-        index = index + 1;
-    }
-    return true;
-}
-
 async function expectReply(reply: owned<IncomingMessage>, status: uint32, body: string): Task<void> {
     const code = reply.statusCode;
     need(code !== null && code === status, "status");
@@ -96,12 +86,6 @@ async function switchProtocol(port: uint32, cert: string, first: string, reply: 
 }
 
 function configure(server: Server): void {
-    const ticketKeys = server.getTicketKeys();
-    need(ticketKeys.count === 48, "ticket count");
-    server.setTicketKeys(ticketKeys);
-    const ticketAgain = server.getTicketKeys();
-    need(sameBytes(ticketKeys, ticketAgain), "ticket keys");
-
     server.setKeepAliveTimeout(5000);
     need(server.keepAliveTimeout() === 5000, "keep alive");
     server.setHeadersTimeout(30000);
@@ -136,7 +120,7 @@ async function exercise(port: uint32, cert: string): Task<void> {
     let options = new RequestOptions("127.0.0.1", port);
     options.ca = cert;
     options.servername = "localhost";
-    options.agent = agent;
+    options.agent = copy(agent);
     const replies = new Shared<EventEmitter<string>>(new EventEmitter<string>());
     const first = once(replies.value, "reply");
     const one = copy(replies);

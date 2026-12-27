@@ -1,14 +1,13 @@
 ## node:crypto
 
-Product tree:
+The public classes, handle declarations and checks also serve the
+Mojo provider. The common file calls the private functions of
+`src/crypto/native.ts` with native integer widths. The adapter
+converts the bounds of `randomInt` to the numbers expected by the host import. Capture
+the four optional scrypt parameters in one record before starting
+a job. The caller keeps its options.
 
-    src/crypto.ts        public node:crypto
-    src/crypto.mjs, src/crypto.rules.json
-    src/crypto/handles.ts, src/crypto/handles.rules.json
-    src/buffer/encoding.ts
-    docs/host/crypto.md
-
-Use the bare crypto library and the host provider. The private native file src/crypto.mjs with src/crypto.rules.json covers missing overloads. Native asynchronous calls return Promises.
+Use the bare crypto library and the host provider. The private native file src/crypto/native.mjs with src/crypto/native.rules.json covers missing overloads. Native asynchronous calls return Promises.
 
 ```ts
 export class Hash {
@@ -147,11 +146,27 @@ and provider-specific names. Programs for multiple targets cannot depend
 on additional names. An unsupported digest yields
 `ERR_CRYPTO_INVALID_DIGEST`, including in the two hash operations for
 which Node supplies only a message.
+
+The synchronous byte overload declares `digestBytes` in the adapter.
+Node reads the supplied byte view, including its offset and length,
+during that call. The view cannot escape and no copy is needed. A
+provider failure propagates to the public wrapper. Test an empty view,
+a view within a larger list and an unsupported algorithm.
+
 Hash and cipher state changes through the mutable receiver. Update consumes
 the current input during the call. A final result closes that state. A
 second hash digest fails with ERR_CRYPTO_HASH_FINALIZED. A second HMAC
 digest is empty as in Node. Never copy a
 cipher or HMAC state through an operation the provider lacks.
+
+Pass `authTagLength: 16` to Node for both cipher and decipher
+construction. The host enforces the tag requirement on the shared
+decipher state for both final overloads.
+
+For authenticated decryption, provide the tag with `setAuthTag`
+before `final`. A missing or incorrect tag makes `final` fail and
+closes the decipher. Discard any data returned by `update` if
+authentication fails. Test this on AES-256-GCM and ChaCha20-Poly1305.
 
 Key generation accepts rsa, ec, ed25519 and x25519, with modulusLength for
 RSA and namedCurve for EC. These four key families define the portable
@@ -164,11 +179,14 @@ diffieHellman operation on compatible key objects supplies key agreement.
 Use the one-shot provider sign and verify operations with a nullable
 algorithm for keys that specify their own algorithm. A signature mismatch
 returns false. Invalid input and incompatible keys produce the host error.
-Validate lengths before allocation. A synchronous input is never retained.
+Use the host length checks for random and derived bytes. Preserve the
+Node error code in the native adapter. Test these limits in
+`test/platform/numbers.ts`. A synchronous input is never retained.
 Async inputs are owned through completion. A native callback failure
-rejects its Promise. Closing the waiter never reuses the input storage.
+rejects its Promise. If the caller exits by an error, the host still owns
+the input until the operation ends.
 
-The handle declarations and KeyInput are in private src/crypto/handles.ts.
+The handle declarations and KeyInput are in private src/crypto/state.ts.
 Only the module can supply a KeyInput destination to the library method
 supply. No operation returns the platform key handle to the caller.
 Buffer and crypto share the encoding names in src/buffer/encoding.ts.
@@ -205,7 +223,6 @@ Check ERR_OSSL_XOF_DIGESTS_NOT_ALLOWED at await on Node 26.13.1.
 - `contract/cases/crypto/md5-abc.out`, `contract/cases/crypto/md5-abc.ts`
 - `contract/cases/crypto/md5-empty.out`, `contract/cases/crypto/md5-empty.ts`
 - `contract/cases/crypto/operations.out`, `contract/cases/crypto/operations.ts`
-- `contract/cases/crypto/random-too-many.out`, `contract/cases/crypto/random-too-many.ts`
 - `contract/cases/crypto/random.out`, `contract/cases/crypto/random.ts`
 - `contract/cases/crypto/roundtrip.out`, `contract/cases/crypto/roundtrip.ts`
 - `contract/cases/crypto/sha256/abc.out`, `contract/cases/crypto/sha256/abc.ts`
@@ -214,5 +231,6 @@ Check ERR_OSSL_XOF_DIGESTS_NOT_ALLOWED at await on Node 26.13.1.
 - `contract/cases/crypto/signature.out`, `contract/cases/crypto/signature.ts`
 - `contract/cases/crypto/state.out`, `contract/cases/crypto/state.ts`
 - `contract/cases/crypto/wrong-algorithm.out`, `contract/cases/crypto/wrong-algorithm.ts`
-- `src/crypto.mjs`, `src/crypto.rules.json`, `src/crypto.ts`
-- `src/crypto/handles.rules.json`, `src/crypto/handles.ts`
+- `src/crypto.ts`
+- `src/crypto/native.mjs`, `src/crypto/native.rules.json`, `src/crypto/native.ts`
+- `src/crypto/state.rules.json`, `src/crypto/state.ts`

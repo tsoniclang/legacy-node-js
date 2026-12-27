@@ -1,5 +1,5 @@
-import { toDirents } from "./from-node";
-import { validateLength, validateMode, validateTextEncoding, validateTime } from "./options";
+import { toDirents, validateLength, validateMode } from "./from-node";
+import { CopySettings, copySettings, validateTextEncoding, validateTime } from "./options";
 import { RmOptions as NodeRmOptions } from "fs";
 import {
     access as nodeAccess,
@@ -11,7 +11,6 @@ import {
     lstat as nodeLstat,
     mkdir as nodeMkdir,
     mkdtemp as nodeMkdtemp,
-    readFile as nodeReadFile,
     readdir as nodeReaddir,
     readlink as nodeReadlink,
     rename as nodeRename,
@@ -37,7 +36,7 @@ import {
     StatOptions,
     Stats
 } from "../fs";
-import { FileHandleHandle, FileOpenGuard } from "./handles";
+import { FileHandleHandle } from "./handles";
 import {
     toDirent,
     toStatFs,
@@ -53,6 +52,9 @@ declare function readdirNamesNative(path: string, recursive: boolean): Task<stri
 declare function readdirEntriesNative(path: string, recursive: boolean): Task<EntryRecord[]>;
 declare function statfsNative(path: string): Task<StatFsRecord>;
 declare function lstatNative(path: string, throwIfNoEntry: boolean): Task<StatRecord | null>;
+declare function readBytesNative(path: string): Task<uint8[]>;
+declare function writeBytesNative(path: string, data: owned<uint8[]>): Task<void>;
+declare function appendBytesNative(path: string, data: owned<uint8[]>): Task<void>;
 declare function readTextNative(path: string, encoding: string): Task<string>;
 declare function chmodNative(path: string, mode: uint32): Task<void>;
 declare function utimesNative(
@@ -61,39 +63,9 @@ declare function utimesNative(
     atimeSeconds: float64,
     mtimeSeconds: float64
 ): Task<void>;
-declare function cpNative(
-    from: string,
-    to: string,
-    recursive: boolean,
-    dereference: boolean,
-    force: boolean,
-    errorOnExist: boolean,
-    preserveTimestamps: boolean,
-    verbatimSymlinks: boolean
-): Task<void>;
+declare function cpNative(from: string, to: string, settings: CopySettings): Task<void>;
 declare function directoryEntries(path: string): AsyncSequence<EntryRecord>;
 declare function globEntries(pattern: string, cwd: string | null, exclude: owned<string[] | null>): AsyncSequence<string>;
-
-class OpenGuard {
-    private readonly guard: FileOpenGuard;
-
-    constructor(guard: owned<FileOpenGuard>) {
-        this.guard = move(guard);
-    }
-
-    open(path: string, flags: string, hasMode: boolean, mode: uint32): Task<FileHandleHandle> {
-        return this.guard.open(path, flags, hasMode, mode);
-    }
-
-    disarm(this: mut<OpenGuard>): void {
-        this.guard.disarm();
-    }
-
-    @drop
-    release(this: mut<OpenGuard>): void {
-        this.guard.cancel();
-    }
-}
 
 export async function access(path: string): Task<void> {
     await nodeAccess(path);
@@ -108,7 +80,7 @@ export async function appendFile(path: string, data: string): Task<void> {
 }
 
 export async function appendFile(path: string, data: owned<uint8[]>): Task<void> {
-    await nodeAppendFile(path, move(data));
+    await appendBytesNative(path, move(data));
 }
 
 export async function chmod(path: string, mode: uint32): Task<void> {
@@ -129,25 +101,7 @@ export async function cp(from: string, to: string): Task<void> {
 }
 
 export async function cp(from: string, to: string, options: CopyOptions): Task<void> {
-    const recursive = options.recursive ?? false;
-    const dereference = options.dereference ?? false;
-    const force = options.force ?? true;
-    const errorOnExist = options.errorOnExist ?? false;
-    const preserveTimestamps = options.preserveTimestamps ?? false;
-    const verbatimSymlinks = options.verbatimSymlinks ?? false;
-    if (dereference && verbatimSymlinks) {
-        throw new Error("ERR_INVALID_ARG_VALUE: dereference and verbatimSymlinks cannot both be true");
-    }
-    await cpNative(
-        from,
-        to,
-        recursive,
-        dereference,
-        force,
-        errorOnExist,
-        preserveTimestamps,
-        verbatimSymlinks
-    );
+    await cpNative(from, to, copySettings(options));
 }
 
 export function glob(pattern: string): AsyncSequence<string> {
@@ -222,7 +176,7 @@ export function opendir(path: string): AsyncSequence<Dirent> {
 }
 
 export async function readFile(path: string): Task<uint8[]> {
-    const data = await nodeReadFile(path);
+    const data = await readBytesNative(path);
     return move(data);
 }
 
@@ -334,7 +288,7 @@ export async function writeFile(path: string, data: string): Task<void> {
 }
 
 export async function writeFile(path: string, data: owned<uint8[]>): Task<void> {
-    await nodeWriteFile(path, move(data));
+    await writeBytesNative(path, move(data));
 }
 
 async function* opendirSequence(path: owned<string>): AsyncSequence<Dirent> {
@@ -350,10 +304,8 @@ async function openTask(
     mode: uint32
 ): Task<FileHandle> {
     validateMode(mode);
-    let guard = new OpenGuard(FileOpenGuard.create());
-    const handle = await guard.open(path, flags, hasMode, mode);
-    guard.disarm();
+    const handle = await FileHandleHandle.openAsync(path, flags, hasMode, mode);
     return new FileHandle(move(handle));
 }
 
-export { watchAsync as watch } from "./watch";
+export { watchAsync as watch } from "./watcher";

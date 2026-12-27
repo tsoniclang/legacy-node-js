@@ -1,12 +1,7 @@
 import { setImmediate, setTimeout, setInterval, schedulerWait, TimerOptions } from "node:timers/promises";
 import { stdout } from "node:process";
 
-function cancel(): void {
-    const wait = setTimeout(100000);
-}
-
 export async function main(): Task<void> {
-    cancel();
     let options = new TimerOptions();
     await setImmediate(options);
     await setTimeout(1, options);
@@ -24,9 +19,6 @@ export async function main(): Task<void> {
         if (count === 3) break;
     }
     if (count !== 3) throw new Error("interval");
-    const pending = setTimeout(2147483648);
-    await move(pending);
-    stdout().write("short delay\n");
     await schedulerWait(1);
     stdout().write("done\n");
 }

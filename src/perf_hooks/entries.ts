@@ -5,14 +5,14 @@ import type {
     PerformanceMark as NodePerformanceMark,
     PerformanceMeasure as NodePerformanceMeasure
 } from "perf_hooks";
-import { PerformanceEntry } from "../perf_hooks";
+import { PerformanceEntry } from "./records";
 
 export type PerformanceHandle = { value: NodePerformance };
 export type HistogramHandle = { value: NodeHistogram };
 
 declare function readNodeEntryDetail(entry: NodePerformanceEntry): string | null;
 
-export function fromNodeEntry(entry: NodePerformanceEntry): PerformanceEntry {
+function fromNodeEntry(entry: NodePerformanceEntry): PerformanceEntry {
     return new PerformanceEntry(
         entry.name(),
         entry.entryType(),

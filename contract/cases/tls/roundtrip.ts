@@ -14,7 +14,6 @@ export async function main(): Task<void> {
     let identity = new SecureContextOptions();
     identity.key = key;
     identity.cert = cert;
-    identity.sigalgs = "rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp256r1_sha256";
     const context = createSecureContext(identity);
     const selected = new Shared<Atomic<boolean>>(new Atomic<boolean>(false));
     const called = copy(selected);
@@ -23,10 +22,7 @@ export async function main(): Task<void> {
         called.value.store(name === "localhost");
         return context;
     });
-    config.alpnCallback = (name: string, protocols: string[]): string | null => {
-        if (protocols.count === 0) return null;
-        return protocols[0];
-    };
+    config.alpnProtocols = ["test"];
     const server = createServer(move(config), echo);
     const addr = await server.listen(0, "127.0.0.1");
     let options = new ConnectOptions("127.0.0.1", addr.port);

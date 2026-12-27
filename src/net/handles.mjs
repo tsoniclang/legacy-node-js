@@ -1,33 +1,31 @@
+import { BlockList } from "node:net";
+import { coded, holdListeners } from "../events/transport.mjs";
 import { StringDecoder } from "string_decoder";
 
 export class ServerHandle {
     #server;
-    #listened = false;
-    #closed = false;
+    #state = "unused";
 
     constructor(server) {
         this.#server = server;
+        server.on("listening", () => { this.#state = "open"; });
+        server.on("close", () => { this.#state = "closed"; });
+    }
+
+    holdListeners() {
+        return holdListeners(this.#server);
     }
 
     native() {
         return this.#server;
     }
 
-    markListening() {
-        this.#listened = true;
-        this.#closed = false;
-    }
-
-    wasListened() {
-        return this.#listened;
-    }
-
-    markClosed() {
-        this.#closed = true;
+    isOpen() {
+        return this.#state === "open";
     }
 
     wasClosed() {
-        return this.#closed;
+        return this.#state === "closed";
     }
 }
 
@@ -38,6 +36,10 @@ export class SocketHandle {
     constructor(socket) {
         this.#socket = socket;
         this.#decoder = new StringDecoder("utf8");
+    }
+
+    holdListeners() {
+        return holdListeners(this.#socket);
     }
 
     native() {
@@ -53,8 +55,22 @@ export class SocketHandle {
     }
 }
 
-export { BlockList as BlockListHandle } from "net";
-export { coded } from "../events/transport.mjs";
+export class BlockListHandle extends BlockList {
+    addAddress(address, type) {
+        try { super.addAddress(address, type); }
+        catch (error) { throw coded(error); }
+    }
+
+    addSubnet(network, prefixLength, type) {
+        try { super.addSubnet(network, prefixLength, type); }
+        catch (error) { throw coded(error); }
+    }
+
+    addRange(start, end, type) {
+        try { super.addRange(start, end, type); }
+        catch (error) { throw coded(error); }
+    }
+}
 
 export function blockRules(handle) {
     return handle.rules;

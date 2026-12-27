@@ -35,6 +35,9 @@ has at most 600 lines, preferably at most 500. A folder holds at most
 rules and expected output with one stem count as one unit. Subfolders
 do not count. The exception is `src` with 28 units. Its public names
 are the import paths of the 28 top-level Node modules.
+Each function, including each test, has at most 60 physical lines and
+five inputs apart from the receiver. Only fixed public signatures can
+exceed the input limit. The module map names each one with its reason.
 
 ## Public surface
 
@@ -50,6 +53,19 @@ requirements. A target can omit an operation only as specified by F5.
 | Input and output | [fs, fs/promises](io/fs.md), [buffer](io/buffer.md), [string_decoder](io/string_decoder.md), [events](io/events.md), [stream, stream/consumers, stream/promises](io/stream.md) |
 | Input and output | [readline, readline/promises](io/readline.md), [timers, timers/promises](io/timers.md), [tty](io/tty.md), [zlib](io/zlib.md) |
 | Network | [net](net/net.md), [tls](net/tls.md), [http](net/http.md), [https](net/https.md), [http2](net/http2.md), [dns, dns/promises](net/dns.md), [dgram](net/dgram.md) |
+
+### Network completion and replacement contexts
+
+`src/events/transport.mjs` starts observing completion when a native
+socket or HTTP message is wrapped. It retains the result for every
+`finished()` caller, including one arriving after an error or premature
+close. A reconnect starts a separate observation. The shared
+`net/connection-errors` and `http/failure` clients check late waiters.
+
+On TLS and HTTPS servers, replacing a secure context validates any
+supplied ticket keys and installs them with `setTicketKeysNode` only
+after context replacement succeeds. The shared `tls/verification` and
+`https/configured` clients check the replacement bytes.
 
 ## Excluded Node modules
 
@@ -75,4 +91,4 @@ Names beginning with an underscore are private to Node.
 `test/contract/scope.mjs` compares declarations and exports in both directions.
 `test/support/run.mjs` builds clients from `contract/cases` against the installed
 library and compares their output. Section 6 of the common design specifies
-the phase A comparisons between targets and with Node.
+the comparisons between targets and with Node.

@@ -1,26 +1,74 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
+import { createServer as createHttpServer } from "node:http";
 import { createServer as createH2Server, connect as connectH2 } from "node:http2";
 import { createServer, Socket } from "node:net";
-import { TLSSocket, createServer as createTlsServer } from "node:tls";
-import { guardServer as guardTls, guardSecureConnections } from "../../src/tls.mjs";
+import { TLSSocket, connect as connectTls, createServer as createTlsServer } from "node:tls";
+import { guardServer as guardTls, guardSecureConnections, getTicketKeysNode, setTicketKeysNode } from "../../src/tls.mjs";
 import { buildServerOptions } from "../../src/tls/context.mjs";
+import { ServerHandle } from "../../src/net/handles.mjs";
 import { guardConnections } from "../../src/net.mjs";
-import { guardServer as guardH2, guardSecureServer } from "../../src/http2.mjs";
-import { remoteSettings, onSessionGoaway, sendPing } from "../../src/http2/sessions.mjs";
+import { guardServer as guardH2, guardSecureServer } from "../../src/http2/server.mjs";
+import { remoteSettings, onSessionGoaway, sendPing } from "../../src/http2/session.mjs";
 import {
     additionalHeaders, closeStreamWithCode, respond, streamId, onStreamResponse
-} from "../../src/http2/streams.mjs";
+} from "../../src/http2/channel.mjs";
 import { bindNative as bindDatagram, onMessageNative, disconnectNative, peerFields, boundFields,
-    closeSocket } from "../../src/dgram.mjs";
-import { onServerSessionError, onServerTimeout, waitConnectSession } from "../../src/http2.mjs";
-import { closeSession, guardSession, onSessionTimeout, onSessionError } from "../../src/http2/sessions.mjs";
+    closeSocket } from "../../src/dgram/platform.mjs";
+import { onServerSessionError, onServerTimeout, waitConnectSession } from "../../src/http2/server.mjs";
+import { closeSession, guardSession, onSessionTimeout, onSessionError } from "../../src/http2/session.mjs";
 import { closeServer, listenServer, connectSocketPathNode, endSocket, finishedSocket, onSocketDrain, waitConnect, waitListening,
     writeSocketString } from "../../src/net.mjs";
-import { onStreamTimeout, onStreamError } from "../../src/http2/streams.mjs";
+import { onStreamTimeout, onStreamError } from "../../src/http2/channel.mjs";
 import { socketAuthorized, socketAlpnProtocol, socketServername, peerCertificate,
     socketCipherName, socketProtocol, waitSecureConnect } from "../../src/tls.mjs";
+
+async function handshake(server, options, session) {
+    const client = connectTls({ ...options, host: "127.0.0.1", port: server.address().port, servername: "localhost", session });
+    let ticket;
+    client.once("session", value => { ticket = value; });
+    try {
+        await once(client, "secureConnect");
+        assert.equal(client.isSessionReused(), session !== undefined);
+        const end = once(client, "end");
+        client.resume();
+        await end;
+        return ticket;
+    } finally {
+        client.destroy();
+    }
+}
+
+const pem = execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+    "-nodes", "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost", "-keyout", "-", "-out", "-"],
+    { timeout: 5000, stdio: ["ignore", "pipe", "pipe"] });
+for (const version of ["TLSv1.2", "TLSv1.3"]) {
+    const limits = { minVersion: version, maxVersion: version };
+    const create = () => createTlsServer({ ...limits, key: pem, cert: pem }, socket => socket.end("done"));
+    const first = create(), second = create();
+    await listenServer(first, 0, "127.0.0.1");
+    try {
+        await listenServer(second, 0, "127.0.0.1");
+        try {
+            const client = { ...limits, ca: pem };
+            const ticket = await handshake(first, client);
+            assert.ok(ticket?.length);
+            const keys = getTicketKeysNode(first);
+            assert.equal(keys.length, 48);
+            setTicketKeysNode(second, keys);
+            keys.fill(0);
+            assert.deepEqual(getTicketKeysNode(first), getTicketKeysNode(second));
+            assert.notDeepEqual(getTicketKeysNode(second), keys);
+            await handshake(second, client, ticket);
+        } finally {
+            await closeServer(second);
+        }
+    } finally {
+        await closeServer(first);
+    }
+}
 
 const premature = /^Error: ERR_STREAM_PREMATURE_CLOSE:/;
 const failure = Object.assign(new Error("reset"), { code: "ECONNRESET" });
@@ -32,12 +80,6 @@ for (const event of ["error", "close"]) {
     await assert.rejects(listening, event === "error" ? expected : /^Error: ERR_SOCKET_DGRAM_NOT_RUNNING:/);
     assert.equal(datagram.listenerCount("listening"), 0);
     datagram.close();
-
-    const server = createServer();
-    const ready = waitListening(server);
-    server.emit(event, failure);
-    await assert.rejects(ready, expected);
-    assert.equal(server.listenerCount("listening"), 0);
 
     const socket = new Socket();
     connectSocketPathNode(socket, "./absent-test-listener.sock");
@@ -196,12 +238,39 @@ try {
     assert.equal(socketProtocol(early), null);
 }
 
-{
-    const listener = createServer();
-    await listenServer(listener, 0, null);
-    assert(listener.address().port > 0);
-    await Promise.all([closeServer(listener), closeServer(listener)]);
-    assert.equal(listener.address(), null);
+function listenCounts(server) {
+    return ["listening", "error", "close"].map(name => server.listenerCount(name));
+}
+
+for (const create of [createServer, createTlsServer, createHttpServer, createH2Server]) {
+    for (const event of ["error", "close"]) {
+        const server = create();
+        const counts = listenCounts(server);
+        const ready = waitListening(server);
+        server.emit(event, failure);
+        assert.deepEqual(listenCounts(server), counts);
+        server.emit("listening");
+        await assert.rejects(ready, event === "error" ? /^Error: ECONNRESET:/ : premature);
+    }
+
+    const server = create();
+    const handle = new ServerHandle(server);
+    for (const host of [null, null, "127.0.0.1"]) {
+        // With no host, Node sets server.listening before the event on the next tick.
+        await Promise.resolve();
+        const counts = listenCounts(server);
+        await listenServer(server, 0, host);
+        try {
+            assert(handle.isOpen());
+            assert(!handle.wasClosed());
+            assert(server.address().port > 0);
+            assert.deepEqual(listenCounts(server), counts);
+        } finally {
+            await Promise.all([closeServer(server), closeServer(server)]);
+        }
+        assert(handle.wasClosed());
+        assert.equal(server.address(), null);
+    }
 }
 
 {
@@ -261,9 +330,7 @@ try {
             assert.deepEqual(errors, ["ECONNRESET: reset", "ECONNRESET: reset"]);
         }
     }
-    const options = buildServerOptions(
-        null, null, null, null, null, null, null, null, null, null, null, null,
-        null, null, null, name => {
+    const options = buildServerOptions({}, name => {
             if (name === "invalid") throw failure;
             return null;
         }, name => {
@@ -343,7 +410,7 @@ try {
     emitter.emit("message", Uint8Array.of(1), info);
     emitter.emit("message", Uint8Array.of(2), info);
     first();
-    assert.deepEqual(heard, ["first 1", "second 1", "first 2"]);
+    assert.deepEqual(heard, ["first 1", "first 2"]);
     assert.equal(emitter.listenerCount("message"), 0);
     emitter.close();
 }

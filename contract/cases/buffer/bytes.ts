@@ -1,5 +1,6 @@
 import { Buffer, transcode, isAscii, isUtf8, maxLength, stringMaxLength } from "node:buffer";
 import { stdout } from "node:process";
+import { StringDecoder } from "node:string_decoder";
 
 function expectTranscodeError(input: Slice<uint8>, from: string, to: string, prefix: string): void {
     let failed = false;
@@ -10,6 +11,33 @@ function expectTranscodeError(input: Slice<uint8>, from: string, to: string, pre
         if (!error.message.startsWith(prefix)) throw move(error);
     }
     if (!failed) throw new Error("expected transcode failure");
+}
+
+function encoding(name: string, text: string, bytes: Slice<uint8>): void {
+    if (!Buffer.equals(Buffer.from(text, name), bytes)) throw new Error("bytes " + name);
+    if (Buffer.byteLength(text, name) !== bytes.count) throw new Error("length " + name);
+    let decoder = new StringDecoder(name.upper());
+    if (decoder.end(bytes) !== text) throw new Error("decoder " + name);
+}
+
+function checkEncodings(): void {
+    const utf8: uint8[] = [195, 169];
+    const utf16: uint8[] = [233, 0];
+    const octets: uint8[] = [251, 255];
+    const ascii: uint8[] = [65];
+    const latin: uint8[] = [255];
+    encoding("utf8", "é", utf8);
+    encoding("utf-8", "é", utf8);
+    encoding("utf16le", "é", utf16);
+    encoding("utf-16le", "é", utf16);
+    encoding("ucs2", "é", utf16);
+    encoding("ucs-2", "é", utf16);
+    encoding("base64", "+/8=", octets);
+    encoding("base64url", "-_8", octets);
+    encoding("hex", "fbff", octets);
+    encoding("ascii", "A", ascii);
+    encoding("latin1", "ÿ", latin);
+    encoding("binary", "ÿ", latin);
 }
 
 function checkOrderAndConversion(): void {
@@ -43,6 +71,7 @@ function checkOrderAndConversion(): void {
 }
 
 export function main(): void {
+    checkEncodings();
     checkOrderAndConversion();
     let input: uint8[] = [0xff, 65, 66, 0xff];
     const copyBytes = Buffer.from(input.slice(1, 3));
@@ -51,8 +80,9 @@ export function main(): void {
     if (isUtf8(input) || !isUtf8(input.slice(1, 3))) throw new Error("utf8");
     if (Buffer.compare(copyBytes, Buffer.from("A")) !== 1) throw new Error("prefix");
     if (Buffer.byteLength("𝄞€A") !== 8) throw new Error("UTF-8 length");
-    const parts: uint8[][] = [Buffer.alloc(2), Buffer.from("A"), Buffer.alloc(2, 66)];
+    let parts: uint8[][] = [Buffer.alloc(2), Buffer.from("A"), Buffer.alloc(2, 66)];
     const result = Buffer.concat(parts.slice(1, 3));
+    parts[1][0] = 90;
     if (!Buffer.equals(result, Buffer.from("ABB"))) throw new Error("concat");
     const blank: uint8[][] = [];
     if (Buffer.concat(blank).count !== 0) throw new Error("empty");

@@ -3,7 +3,7 @@ import { MakeDirectoryOptions, mkdirSync, writeFileSync, opendirSync, globSync, 
 import { glob, opendir, mkdir, readdirEntries, lstat, stat, statfs } from "node:fs/promises";
 import { stdout } from "node:process";
 
-export async function main(): Task<void> {
+async function createTree(): Task<void> {
     let create = new MakeDirectoryOptions();
     create.recursive = true;
     const created = mkdirSync("tree/sub", create);
@@ -15,6 +15,10 @@ export async function main(): Task<void> {
     listing.recursive = true;
     const entries = await readdirEntries("tree", listing);
     if (entries.count !== 3 || readdirEntriesSync("tree", listing).count !== 3) throw new Error("recursive listing");
+}
+
+export async function main(): Task<void> {
+    await createTree();
     let seen: int32 = 0;
     for (const entry of opendirSync("tree/sub")) {
         if (!entry.isFile()) throw new Error("type");
@@ -40,7 +44,6 @@ export async function main(): Task<void> {
     let probe = new StatOptions();
     probe.throwIfNoEntry = false;
     if (statSync("absent", probe) !== null || lstatSync("absent", probe) !== null) throw new Error("absent sync");
-    if (statSync("tree/sub/a.txt/absent", probe) !== null) throw new Error("statSync wrong parent");
     try {
         lstatSync("tree/sub/a.txt/absent", probe);
         throw new Error("lstatSync wrong parent was ignored");

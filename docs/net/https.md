@@ -29,7 +29,7 @@ export class AgentOptions {
     sigalgs: string | null;
     ecdhCurve: string | null;
 }
-export class Agent implements ImplicitlyCopyable {
+export class Agent implements Copyable {
     constructor();
     constructor(options: AgentOptions);
     constructor(slot: AgentSlot);
@@ -97,6 +97,7 @@ export class Server {
     listen(port: uint32): Task<AddressInfo>;
     address(): AddressInfo | null;
     close(): Task<void>;
+    closed(): Task<void>;
     getConnections(): Task<uint32>;
     closeIdleConnections(): void;
     closeAllConnections(): void;
@@ -149,7 +150,9 @@ All timeout and delay fields and arguments in this module are milliseconds.
 
 ## behavior
 
-- `Agent` and `AgentOptions` follow `node:http`: each `Agent` constructor initializes the whole object (the no-argument constructor starts with null option fields), and `globalAgent()` returns the shared TLS pool handle. `createServer` creates a TLS context from `key`/`cert` or `pfx`, the optional TLS fields and the server timeout fields. The no-argument `ServerOptions` constructor initializes every field with `null` defaults and permits an empty initial context for late selection through SNI. Node validates supplied credentials. The `(key, cert)` constructor initializes every field and sets both credentials. Each constructor initializes the whole object. `pfx` bytes and `ticketKeys` bytes are copied at the call. A malformed credential or option throws at the call. `setSecureContext` validates and replaces the context for new handshakes; established sockets keep their original context. `setTicketKeys` accepts exactly 48 copied bytes and `getTicketKeys` returns a copy of the 48 current bytes. `METHODS()` and `STATUS_CODES()` return independent copies. The server is not listening until `listen`; a bind error rejects `listen` and reaches `onError`, with no unhandled rejection if the task is not awaited.
+The server implements `closed()` under the [shared wait contract](net.md#waiting-for-server-close).
+
+- `Agent` and `AgentOptions` follow `node:http`: each `Agent` constructor initializes the whole object (the no-argument constructor starts with null option fields), and `globalAgent()` returns the shared TLS pool handle. `createServer` creates a TLS context from `key`/`cert` or `pfx`, the optional TLS fields and the server timeout fields. The no-argument `ServerOptions` constructor initializes every field with `null` defaults and permits an empty initial context for late selection through SNI. Node validates supplied credentials. The `(key, cert)` constructor initializes every field and sets both credentials. Each constructor initializes the whole object. `pfx` bytes and `ticketKeys` bytes are copied at the call. A malformed credential or option throws at the call. `setSecureContext` validates and replaces the context for new handshakes; established sockets keep their original context. `getTicketKeys` and `setTicketKeys` follow the opaque [TLS ticket contract](tls.md). Node copies exactly 48 bytes in each direction. `METHODS()` and `STATUS_CODES()` return independent copies. The server is not listening until `listen`; a bind error rejects `listen` and reaches `onError`. A background failure remains a rejected promise.
 - The TLS handshake runs before HTTP parsing. Handshake failures are reported to `onClientError` and `onError`, never to `onRequest`; the connection is dropped. `onSecureConnection` runs after a successful handshake and before `onRequest`; a failing handler task reports to `onError` and closes the socket.
 - Requests, responses, headers, streaming reads/writes, `end()`, `end(text)`, `end(bytes)`, backpressure, abort, close, upgrade/connect, `writeContinue`, `writeEarlyHints`, `flushHeaders`, response and request trailers, `setNoDelay`, `setSocketKeepAlive`, `checkContinue`/`checkExpectation`, `finished()` and `writableEnded()`, and `Server.close()`/`closeAllConnections()` follow `node:http` exactly. `onUpgrade`/`onConnect` receive a `Duplex` owned by the handler, which must close it. Every handler task is started and observed by the wrapper; failures close the associated object and reach `onError`, never becoming unobserved rejections.
 - `request` and `get` use the same request/response ownership as `node:http`: `RequestOptions.headers` is copied at the call, response handlers own the response and must read to EOF or close it, and a received response remains available to `response()` and response handlers even with no listener until taken or the request closes. `rejectUnauthorized` defaults to true when `null`; `ca` replaces the trust store; `pfx` bytes are copied before the request task starts.
@@ -186,13 +189,21 @@ The following scenarios are test requirements.
 - `Headers` and `RequestOptions.headers` behave exactly as in `node:http`.
 - a server created with `pfx` bytes and passphrase accepts a verified client.
 - `sigalgs`, `ecdhCurve`, `ciphers` and min/max version options configure a handshake; invalid values throw at the call.
-- `setTicketKeys` with 48 bytes round-trips through `getTicketKeys`; other lengths throw `ERR_INVALID_ARG_VALUE`.
+- Use the full value returned by one server in the options of another and compare each byte. Check `setTicketKeys` separately. A wrong length throws `ERR_INVALID_ARG_VALUE` before any state change.
 - a response awaited after `end` with no listener registered is still available.
 - `onCheckContinue` with `writeContinue()` handles Expect 100-continue.
 - `METHODS()` and `STATUS_CODES()` return independent copies.
 - `alpnCallback` selects an offered protocol and reports it through `getAlpnProtocol()`.
 
 ## JavaScript implementation
+
+The agent and client pass their scalar settings in records. They lend
+PFX and ALPN inputs separately. The request lends one `HeaderSnapshot`
+and selects its own agent. The native adapter reads that snapshot only
+while building the request. `headerObject` constructs a fresh record and
+copies each list of multiple values before Node can keep it. A server supplies the same
+owned TLS fields and two callback inputs as `node:tls` and a separate
+record of HTTP limits. The context setter shares TLS context fields.
 
 The typed wrapper transfers SNI and ALPN callbacks from the owned server
 options. HTTP header snapshots and protocol handlers come from `src/http`.
@@ -205,7 +216,8 @@ listener. The HTTPS adapter also forwards it to the server error listener.
 
 ### Construction boundary
 
-`ServerHandle` and `AgentSlot` are private to the library. Only the package
+`ServerHandle` is private to HTTPS. Both protocols share the private
+`AgentSlot` and `NativeAgent` of `http/handles.ts`. Only the package
 can pass a slot to `Agent` or its `select` method. The default constructor
 creates an independent pool. The global factory wraps the platform pool.
 Requests use the supplied agent when present.
@@ -229,8 +241,28 @@ failed handler task.
 The installed handshake client checks that malformed credentials fail
 before listen or request I/O with the platform error code.
 
+The HTTP server delegate owns the `ListenerHold`, including through
+repeated listen. Secure connections use the HTTP server task observer.
+
+A failed handler task reaches the owner's `onError` listeners and closes the affected connection even without a listener, while an exception thrown by a synchronous listener is uncaught.
+Keep error listeners through settlement of every started handler, including
+ones that outlive close. Keep the server available for further requests.
+Test two late failures after close, with and without an error listener,
+and check that completion of the first leaves the second observed.
+
+An `Agent` is a `Copyable` handle to a mutable connection pool. Use
+`copy(agent)` to share it with request options while retaining the
+original handle. Both refer to the same pool.
+
+The [TLS construction helper](tls.md) owns the SNI and ALPN callbacks
+through construction failure or the last server wrapper release.
+
 ### Files of https
 
+- `contract/cases/https/malformed.out`, `contract/cases/https/malformed.ts`
+- `contract/cases/https/tickets.out`, `contract/cases/https/tickets.ts`
+- `contract/cases/https/closed.out`, `contract/cases/https/closed.ts`
+- `contract/cases/https/late-errors.out`, `contract/cases/https/late-errors.ts`
 - `contract/cases/https/configured.out`, `contract/cases/https/configured.ts`
 - `contract/cases/https/callback-failure.out`, `contract/cases/https/callback-failure.ts`
 - `contract/cases/https/handshake.out`, `contract/cases/https/handshake.ts`

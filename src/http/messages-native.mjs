@@ -1,10 +1,10 @@
+import { trackCompletion } from "../events/transport.mjs";
 import {
     METHODS as NodeMETHODS,
     STATUS_CODES as NodeSTATUS_CODES,
     createServer as nodeCreateServer,
     request as nodeRequest
 } from "http";
-import { Agent } from "./agent-native.mjs";
 import { coded, headerObject, headerRecord } from "./base-native.mjs";
 
 export function methodsNative() {
@@ -27,18 +27,8 @@ export function createServerNative(keepAliveTimeout, headersTimeout, requestTime
     }
 }
 
-export function createRequestNative(
-    hostname,
-    port,
-    protocol,
-    path,
-    method,
-    headerNames,
-    headerValues,
-    timeout,
-    setHost,
-    agent
-) {
+export function createRequestNative(fields, headerNames, headerValues, agent) {
+    const { hostname, port, protocol, path, method, timeout, setHost } = fields;
     try {
         const options = { hostname: hostname, port: port };
         if (protocol !== null) {
@@ -59,9 +49,7 @@ export function createRequestNative(
         if (setHost !== null) {
             options.setHost = setHost;
         }
-        if (agent !== null) {
-            options.agent = Agent.nativeOf(agent);
-        }
+        options.agent = agent;
         return nodeRequest(options);
     } catch (error) {
         throw coded(error);
@@ -206,6 +194,7 @@ export function guardServer(server) {
 }
 
 export function guardResponse(response) {
+    trackCompletion(response, true);
     response.on("error", () => {});
 }
 
@@ -224,6 +213,21 @@ export function destroyIncoming(message) {
     destroyStream(message);
 }
 
+export function finishFailedRequest(response) {
+    if (response.destroyed || response.writableEnded) return;
+    if (!response.headersSent) {
+        try {
+            for (const name of response.getHeaderNames()) response.removeHeader(name);
+            response.writeHead(500, { Connection: "close", "Content-Length": "0" });
+            response.end();
+            return;
+        } catch {
+            // Failure after the client closed leaves only the stream to release.
+        }
+    }
+    destroyStream(response);
+}
+
 export function destroyResponse(response) {
     destroyStream(response);
 }
@@ -237,5 +241,7 @@ export function destroyDuplex(socket) {
 }
 
 export function abortRequest(request) {
-    if (!request.destroyed && !request.aborted) request.abort();
+    if (request.destroyed || request.aborted) return false;
+    request.abort();
+    return true;
 }

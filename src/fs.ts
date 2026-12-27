@@ -1,5 +1,5 @@
-import { toDirents } from "./fs/from-node";
-import { validateLength, validateMode, validateTextEncoding, validatePosition, validateTime } from "./fs/options";
+import { toDirents, validateLength, validateMode, validatePosition } from "./fs/from-node";
+import { CopySettings, copySettings, validateTextEncoding, validateTime } from "./fs/options";
 import {
     accessSync as nodeAccessSync,
     appendFileSync as nodeAppendFileSync,
@@ -13,7 +13,6 @@ import {
     mkdirSync as nodeMkdirSync,
     mkdtempSync as nodeMkdtempSync,
     opendirSync as nodeOpendirSync,
-    readFileSync as nodeReadFileSync,
     readdirSync as nodeReaddirSync,
     readlinkSync as nodeReadlinkSync,
     realpathSync as nodeRealpathSync,
@@ -28,7 +27,6 @@ import {
     RmOptions as NodeRmOptions
 } from "fs";
 import {
-    toDirent,
     toStatFs,
     toStats,
     toStatsRecord,
@@ -45,12 +43,9 @@ import {
     ReadDirectoryEntriesOptions,
     ReadDirectoryOptions,
     RmOptions,
-    StatOptions,
-    StreamOptions,
-    WatchOptions,
-    WriteStreamOptions
+    StatOptions
 } from "./fs/options";
-import { Dirent, StatFs, Stats, WatchEvent } from "./fs/stats";
+import { Dirent, StatFs, Stats } from "./fs/stats";
 
 export {
     CopyOptions,
@@ -67,26 +62,20 @@ export {
 } from "./fs/options";
 export { Dirent, StatFs, Stats, WatchEvent } from "./fs/stats";
 export { createReadStream, createWriteStream } from "./fs/streams";
-export { FSWatcher, watch } from "./fs/watch";
+export { FSWatcher, watch } from "./fs/watcher";
 
 declare function statNative(path: string, follow: boolean, throwIfNoEntry: boolean): StatRecord | null;
 declare function readdirNamesNative(path: string, recursive: boolean): string[];
 declare function readdirEntriesNative(path: string, recursive: boolean): EntryRecord[];
 declare function statfsNative(path: string): StatFsRecord;
 declare function globOptionsNative(pattern: string, cwd: string | null, exclude: string[] | null): string[];
+declare function readBytesNative(path: string): uint8[];
+declare function writeBytesNative(path: string, data: Slice<uint8>): void;
+declare function appendBytesNative(path: string, data: Slice<uint8>): void;
 declare function readTextNative(path: string, encoding: string): string;
 declare function chmodNative(path: string, mode: uint32): void;
 declare function utimesNative(path: string, follow: boolean, atimeSeconds: float64, mtimeSeconds: float64): void;
-declare function cpNative(
-    from: string,
-    to: string,
-    recursive: boolean,
-    dereference: boolean,
-    force: boolean,
-    errorOnExist: boolean,
-    preserveTimestamps: boolean,
-    verbatimSymlinks: boolean
-): void;
+declare function cpNative(from: string, to: string, settings: CopySettings): void;
 declare function mkdirNative(path: string, recursive: boolean): string | null;
 
 export class constants {
@@ -174,7 +163,7 @@ export function accessSync(path: string, mode: uint32): void {
 
 export function appendFileSync(path: string, data: string): void { nodeAppendFileSync(path, data); }
 
-export function appendFileSync(path: string, data: Slice<uint8>): void { nodeAppendFileSync(path, data); }
+export function appendFileSync(path: string, data: Slice<uint8>): void { appendBytesNative(path, data); }
 
 export function chmodSync(path: string, mode: uint32): void {
     validateMode(mode);
@@ -194,25 +183,7 @@ export function copyFileSync(from: string, to: string): void { nodeCopyFileSync(
 export function cpSync(from: string, to: string): void { cpSync(from, to, new CopyOptions()); }
 
 export function cpSync(from: string, to: string, options: CopyOptions): void {
-    const recursive = options.recursive ?? false;
-    const dereference = options.dereference ?? false;
-    const force = options.force ?? true;
-    const errorOnExist = options.errorOnExist ?? false;
-    const preserveTimestamps = options.preserveTimestamps ?? false;
-    const verbatimSymlinks = options.verbatimSymlinks ?? false;
-    if (dereference && verbatimSymlinks) {
-        throw new Error("ERR_INVALID_ARG_VALUE: dereference and verbatimSymlinks cannot both be true");
-    }
-    cpNative(
-        from,
-        to,
-        recursive,
-        dereference,
-        force,
-        errorOnExist,
-        preserveTimestamps,
-        verbatimSymlinks
-    );
+    cpNative(from, to, copySettings(options));
 }
 
 export function existsSync(path: string): boolean { return nodeExistsSync(path); }
@@ -274,7 +245,7 @@ export function opendirSync(path: string): Sequence<Dirent> {
     return direntSequence(copy(path));
 }
 
-export function readFileSync(path: string): uint8[] { return nodeReadFileSync(path); }
+export function readFileSync(path: string): uint8[] { return readBytesNative(path); }
 
 export function readFileSync(path: string, encoding: string): string {
     validateTextEncoding(encoding);
@@ -372,7 +343,7 @@ export function utimesSync(path: string, atimeSeconds: float64, mtimeSeconds: fl
 
 export function writeFileSync(path: string, data: string): void { nodeWriteFileSync(path, data); }
 
-export function writeFileSync(path: string, data: Slice<uint8>): void { nodeWriteFileSync(path, data); }
+export function writeFileSync(path: string, data: Slice<uint8>): void { writeBytesNative(path, data); }
 
 export function writeSync(
     file: FileHandle,

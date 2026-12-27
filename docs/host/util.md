@@ -116,7 +116,9 @@ export function parseArgs(config: ParseArgsOptionsConfig, args: Slice<string>): 
   Tsonic uses `null` for an omitted label and supplies `"utf-8"`. Node 26.13.1
   rejects a literal `null` label with `ERR_ENCODING_NOT_SUPPORTED`.
   Null `fatal` and `ignoreBOM` select `false`. Unsupported labels fail at
-  construction with `ERR_ENCODING_NOT_SUPPORTED`. Malformed data in fatal
+  construction with `ERR_ENCODING_NOT_SUPPORTED`. Quote the original
+  label, including an empty label, as in `The "bad" encoding is not supported`.
+  Malformed data in fatal
   mode raises `ERR_ENCODING_INVALID_ENCODED_DATA`. `decode(data, true)`
   consumes the lent bytes during the call and keeps incomplete input in
   decoder state. `decode()`, `decode(data)` and `decode(data, false)` flush

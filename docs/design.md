@@ -534,8 +534,22 @@ language support. The overload sets in the scope use one name per operation.
 An internal handle parameter is visible only to the package that owns it.
 Only a class with no public construction path uses a private constructor.
 
+### Native source checks
+
+Use the shared source check in `libs/test/architecture/native.mjs`.
+Run `npm run check:native` with the libraries repository next to this
+one or set `TSONIC_LIBS` to that checkout. Freeze unapproved content by
+digest and line count. Never admit a new entry in the replacement list.
+The publication check rejects remaining files shipped by this package.
+
+The approved and remaining lists are empty. Include tests when looking
+for new handwritten C#, Rust or Mojo files. Reject C. Require explicit
+core approval before adding a file or function.
+
 ### Files of architecture
 
+- `test/architecture/native/approved.tsv`
+- `test/architecture/native/remaining.tsv`
 - `test/architecture/retention.mjs`
 - `test/architecture/structure.mjs`
 

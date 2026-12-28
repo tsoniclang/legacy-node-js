@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
+import { createRequire, isBuiltin } from "node:module";
 import { mojo } from "../support/mojo.mjs";
 import { checkRetention } from "./retention.mjs";
 
@@ -131,6 +131,8 @@ for (const row of fixed.split("\n").slice(2)) {
     exceptions.add(key);
 }
 
+const hostModules = new Map();
+
 function types(file, source, check) {
     const kind = file.endsWith(".ts") ? ts.ScriptKind.TS : ts.ScriptKind.JS;
     const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
@@ -147,6 +149,12 @@ function types(file, source, check) {
         }
         const path = ts.isImportDeclaration(node) || ts.isExportDeclaration(node) ? node.moduleSpecifier :
             ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword ? node.arguments[0] : null;
+        if (path && ts.isStringLiteralLike(path) && file.startsWith("src/") && file.endsWith(".ts")
+            && !path.text.startsWith("node:") && isBuiltin(path.text)) {
+            const names = hostModules.get(path.text) ?? new Set();
+            for (const item of node.importClause?.namedBindings?.elements ?? []) names.add((item.propertyName ?? item.name).text);
+            hostModules.set(path.text, names);
+        }
         if (path && ts.isStringLiteralLike(path) && path.text.startsWith(".")) {
             const target = posix.join(posix.dirname(file), path.text);
             links.add(/\.(mjs|ts)$/.test(target) ? target : target + ".ts");
@@ -177,5 +185,35 @@ for (const [file, name] of owners) {
     }
 }
 assert.deepEqual([...exceptions], [], "Unused input exceptions");
+if (manifest.targets.includes("js")) {
+    const info = JSON.parse(text("package.json")), lock = JSON.parse(text("package-lock.json"));
+    assert(info.files.includes("node-types"));
+    const names = new Set(Object.keys(lock.packages).filter(Boolean));
+    for (const entry of [info, ...Object.values(lock.packages)]) {
+        for (const key of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]) {
+            for (const name of Object.keys(entry[key] ?? {})) names.add(name);
+        }
+        for (const name of entry.bundleDependencies ?? entry.bundledDependencies ?? []) names.add(name);
+    }
+    assert.equal(lock.lockfileVersion, 3);
+    assert.equal(lock.packages[""].name, info.name);
+    same(names, [], "External dependencies of the Node library");
+    const declarations = files("node-types");
+    same(declarations, [...hostModules.keys()].map(name => "node-types/" + name + ".d.ts"), "Node declarations");
+    const program = ts.createProgram(declarations.map(name => join(root, name)), {
+        strict: true, noEmit: true, types: [], target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.NodeNext, lib: ["lib.esnext.d.ts"],
+    });
+    const errors = ts.getPreEmitDiagnostics(program);
+    assert.deepEqual(errors.map(error => ts.flattenDiagnosticMessageText(error.messageText, "\n")), []);
+    const checker = program.getTypeChecker();
+    for (const [name, uses] of hostModules) {
+        const source = program.getSourceFile(join(root, "node-types", name + ".d.ts"));
+        const provided = checker.getExportsOfModule(checker.getSymbolAtLocation(source)).map(row => row.name);
+        for (const item of uses) {
+            // The reader names the object view of an input record with the _Object suffix.
+            assert(provided.includes(item) || provided.includes(item.replace(/_Object$/, "")), name + "." + item);
+        }
+    }
+}
 if (!native) checkRetention(join(root, "src"), new Map());
 console.log(modules.size + " modules, " + owners.size + " files checked");

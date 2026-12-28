@@ -28,7 +28,7 @@ Protocols still use the units and formats specified by the protocol. For example
 | Rule | |
 | --- | --- |
 | F1 | **No type of a platform is in the form**, also not in a constructor. `Stats` is a class of this library and not the one of Node. A constructor that a program can call is a part of the form and takes only values that every platform has. |
-| F2 | The names, the order of inputs and the meaning are those of Node. Names of types are those of `@types/node`, for example `RmOptions`. |
+| F2 | The names, the order of inputs and the meaning are those of Node. Use the documented names of Node types, for example `RmOptions`. |
 | F3 | Section 4 defines common adaptations to the language. The module page records and justifies each specific difference from Node. Every implementation observes the same differences. |
 | F4 | `node-js` defines the form. A change of the form is a change of its version, and the other libraries name the version that they fulfil. |
 | F5 | A platform that cannot provide an operation omits it from its own library and records the reason in its scope. Importing it there gives the ordinary missing-export finding. Implementation difficulty is no reason for omission. |
@@ -167,7 +167,7 @@ An unused exception fails the check.
 | a text or bytes, by an option | two signatures: `readFileSync(path): uint8[]` and `readFileSync(path, encoding): string`. Use a nonempty text encoding for the string result. An empty encoding selects bytes in Node, which would violate that result type. | |
 | bytes as an input of a function that ends before it returns | `Slice<uint8>` | no copy at the call. For tasks see below. |
 | bytes as a result | `uint8[]` | the program owns them |
-| options object | a class with the name from `@types/node`. Required fields are inputs of the constructor, the others are `T \| null` and begin as `null`. | |
+| options object | a class named for the Node option. Required fields are inputs of the constructor, the others are `T \| null` and begin as `null`. | |
 | the result depends on an option | a function for each result, if both are in the scope | |
 | `undefined` | `null` | |
 | any number of inputs (`join`, `resolve`) | one rest parameter `...parts: Slice<string>` | preserves zero, one and many arguments |
@@ -594,3 +594,11 @@ Before publication reject any remaining file in the package payload.
 - `test/cost/node.mjs`
 - `test/cost/http.ts`
 - `test/cost/http.mjs`
+
+## Node declarations for the JavaScript reader
+
+The package ships `node-types/<short name>.d.ts` with its Tsonic sources. Each file describes the Node 26 functions, settings, fields and handles imported by those sources. Nested names use directories. For example `fs/promises` reads `node-types/fs/promises.d.ts`. Relative type imports share one definition for a value used by two modules. Keep handles opaque where the platform file alone operates on them. Use the existing reader of JavaScript LLD 6. A public `node:fs` import still reaches the Tsonic module.
+
+The files cover child_process, crypto, dgram, dns, dns/promises, fs, fs/promises, http, net, os, path, path/posix, path/win32, perf_hooks, process, stream, string_decoder, tls, tty, url, util and worker_threads. Use the [Node 26.13.1 API](https://nodejs.org/dist/v26.13.1/docs/api/) for signatures. Describe only the overloads used. Keep options, nullable results and synchronous and promise delivery distinct.
+
+The structure check compares declaration paths with built-ins imported by Tsonic sources and verifies the package contents. The manifest and the entire lock must contain no external dependencies, including development and declaration packages. List every direct and transitive dependency on a failure.

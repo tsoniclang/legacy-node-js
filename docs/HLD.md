@@ -88,7 +88,15 @@ Names beginning with an underscore are private to Node.
 
 ## Evidence
 
-`test/contract/scope.mjs` compares declarations and exports in both directions.
+`test/architecture/api/scope.mjs` compares declarations and exports in both directions.
 `test/support/run.mjs` builds clients from `contract/cases` against the installed
 library and compares their output. Section 6 of the common design specifies
 the comparisons between targets and with Node.
+
+## Transport and native source rules
+
+Exclude TLS transport from the library. Retain plain HTTP. Check each
+attempt, including redirects, before opening a connection. The error
+is `ERR_TLS_UNAVAILABLE: TLS is not part of the library`.
+Only Node itself and project code may provide library operations.
+Enforce the native file review in the [design](design.md).

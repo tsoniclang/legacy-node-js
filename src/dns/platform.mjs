@@ -58,7 +58,7 @@ export function resolveCnameNative(resolver, hostname) {
 }
 
 export function resolveCaaNative(resolver, hostname) {
-    return task(() => (resolver ?? dns).resolveCaa(hostname));
+    return task(async () => (await (resolver ?? dns).resolveCaa(hostname)).map(caaFields));
 }
 
 export function resolveMxNative(resolver, hostname) {
@@ -195,7 +195,6 @@ function caaFields(record) {
     const tag = Object.keys(record).find(key => key !== "critical" && key !== "type");
     return { critical: record.critical, tag, value: record[tag] };
 }
-export const readCaaRecord = caaFields;
 export const readAnyCaaRecord = caaFields;
 
 function tlsaFields(record) {

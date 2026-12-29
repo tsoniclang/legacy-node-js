@@ -47,7 +47,7 @@ or a failed call. Closing inside the callback defers its release until
 the last active invocation has returned. Closing an already closed
 timer never ends the registration a second time. A release failure
 takes the same uncaught error path as an invocation failure.
-`test/platform/callbacks.mjs` checks both failures
+`test/native/callbacks.mjs` checks both failures
 using a JavaScript callback. `lifetime.ts` checks release of moved
 captures on success and cancellation. Also require a moved capture
 to be released once when the callback throws.

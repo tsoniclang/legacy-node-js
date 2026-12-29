@@ -287,7 +287,7 @@ The installed clients under `contract/cases/fs/` include `handles/handle.ts`,
 `handles/sync.ts`, `handles/options.ts`, `streams.ts` and `watch.ts`.
 The directory-defaults case checks omitted options and an empty iterator.
 The handles/zero case checks empty reads and writes and wrong-direction I/O.
-The native stream checks in `test/platform/streams.mjs` include failed and successful
+The native stream checks in `test/native/streams.mjs` include failed and successful
 file opens and close while a read is pending. In `test/platform/fs.ts`,
 throw in the caller both before and after an asynchronous open settles.
 On Linux check the specific file under `/proc/self/fd` before and after

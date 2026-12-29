@@ -1,10 +1,10 @@
 // Builds each case of contract/ as a package that has this library installed, runs it, and compares the output.
 //   node test/support/run.mjs [PART…]
 // TSONIC_JS is the start file of another tsonic-js. Without it the installed command is used.
-import { processCases } from "./process.mjs";
-import { osCase } from "./os.mjs";
-import { pathCase, suffixCase } from "./paths.mjs";
-import { withDns } from "./dns.mjs";
+import { processCases } from "../platform/process.mjs";
+import { osCase } from "../platform/os.mjs";
+import { pathCase, suffixCase } from "../platform/paths.mjs";
+import { withDns } from "../network/dns.mjs";
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, copyFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -109,7 +109,7 @@ async function check(name, folder, endpoint) {
         const program = readFileSync(join(cases, name), "utf8").replace("127.0.0.1:0", endpoint);
         writeFileSync(join(folder, "src/main.ts"), program);
     } else copyFileSync(join(cases, name), join(folder, "src/main.ts"));
-    if (name.startsWith("child_process/")) copyFileSync(join(root, "test/support/echo.mjs"), join(folder, "echo.mjs"));
+    if (name.startsWith("child_process/")) copyFileSync(join(root, "test/platform/echo.mjs"), join(folder, "echo.mjs"));
     if (name.startsWith("tls/") || name.startsWith("https/") || name.startsWith("http2/secure")) {
         // Ephemeral identity confined to this case's temporary directory.
         const extra = name === "tls/tail.ts" ? [] : ["-addext", "subjectAltName=DNS:localhost"];
@@ -184,6 +184,6 @@ process.exitCode = failed.length === 0 && names.length > 0 ? 0 : 1;
 if (clients && process.exitCode === 0) {
     const reader = resolve(process.env.TSONIC_USES ?? join(root, "../tsonic-js/test/support/uses.mjs"));
     const { collectUses } = await import(pathToFileURL(reader));
-    const { checkUses } = await import("../contract/scope.mjs");
+    const { checkUses } = await import("../architecture/api/scope.mjs");
     checkUses(collectUses(root, clients));
 }

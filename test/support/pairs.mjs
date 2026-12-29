@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { library, prepare } from "./prepare.mjs";
-import { server } from "./exchange.mjs";
+import { server } from "../network/exchange.mjs";
 
 const standard = { js: 1.1, mojo: 1.1 };
 const groups = {

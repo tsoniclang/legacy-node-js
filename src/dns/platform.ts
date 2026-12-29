@@ -1,5 +1,4 @@
 import type {
-    CaaRecord as NodeCaaRecord,
     LookupAddress as NodeLookupAddress,
     MxRecord as NodeMxRecord,
     NaptrRecord as NodeNaptrRecord,
@@ -59,7 +58,7 @@ declare function lookupServiceNative(address: string, port: uint32): Task<Lookup
 declare function resolve4Native(resolver: NodeResolver | null, hostname: string): Task<string[]>;
 declare function resolve6Native(resolver: NodeResolver | null, hostname: string): Task<string[]>;
 declare function resolveCnameNative(resolver: NodeResolver | null, hostname: string): Task<string[]>;
-declare function resolveCaaNative(resolver: NodeResolver | null, hostname: string): Task<NodeCaaRecord[]>;
+declare function resolveCaaNative(resolver: NodeResolver | null, hostname: string): Task<CaaFields[]>;
 declare function resolveMxNative(resolver: NodeResolver | null, hostname: string): Task<NodeMxRecord[]>;
 declare function resolveNaptrNative(resolver: NodeResolver | null, hostname: string): Task<NodeNaptrRecord[]>;
 declare function resolveNsNative(resolver: NodeResolver | null, hostname: string): Task<string[]>;
@@ -88,7 +87,6 @@ declare function readAnySrvRecord(record: NodeAnyRecord): AnySrvFields;
 declare function readAnyTxtRecord(record: NodeAnyRecord): AnyTxtFields;
 declare function readAnyCaaRecord(record: NodeAnyRecord): CaaFields;
 declare function readAnyTlsaRecord(record: NodeAnyRecord): TlsaFields;
-declare function readCaaRecord(record: NodeCaaRecord): CaaFields;
 
 export async function lookupTask(
     hostname: string,
@@ -276,10 +274,9 @@ function toAnyRecords(found: NodeAnyRecord[]): AnyRecord[] {
     return move(result);
 }
 
-function toCaaRecords(found: NodeCaaRecord[]): CaaRecord[] {
+function toCaaRecords(found: CaaFields[]): CaaRecord[] {
     let result: CaaRecord[] = [];
-    for (const item of found) {
-        const fields = readCaaRecord(item);
+    for (const fields of found) {
         result.add(new CaaRecord(uint32(fields.critical), fields.tag, fields.value));
     }
     return move(result);

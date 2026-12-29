@@ -262,7 +262,7 @@ Validation fails through the task for async operations and directly for synchron
 `src/dns.ts` owns the operations. `src/dns/promises.ts` re-exports them.
 `contract/cases/dns/localhost.ts` checks literal addresses. The record
 client `contract/cases/dns/records.ts` uses an IPv4 loopback server in
-`test/support/dns.mjs` with an ephemeral port. The runner closes the server after
+`test/network/dns.mjs` with an ephemeral port. The runner closes the server after
 the client exits, including on failure. The same loopback fixture supplies an ordered pair of TLSA records.
 Verify both byte arrays in the order confirmed by Node. The lookup client
 exercises a family of zero, a zero hint mask, all three orders and explicit
@@ -306,7 +306,17 @@ Tsonic. Node supplies only the record types represented by `AnyRecord`. The
 remaining arm after the other tags is TXT. A mixed answer can contain empty array slots and an untagged
 TLSA record in Node. Skip the empty slots and recognize the TLSA fields
 without changing answer order. Node stores the CAA value under the
-tag name. Read this key even when the tag is application-defined. `anyRecordType` and the typed field readers
+tag name. Read this key even when the tag is application-defined.
+
+For a CAA query, `resolveCaaNative` converts each raw answer to a
+`CaaFields` value with named fields `critical`, `tag` and `value` before
+the first Tsonic value copy. The declared Node value type names only
+`critical`. A copy of that type loses the property whose key is the tag.
+For an ANY query the raw answer remains an opaque handle until dispatch.
+Use the same native field extraction in both paths, preserve answer order
+and construct the public result classes in Tsonic.
+
+`anyRecordType` and the typed field readers
 extract strings, numbers, string arrays, bytes and address TTLs. Tsonic
 constructs the record copies. The target converts Promises to tasks.
 

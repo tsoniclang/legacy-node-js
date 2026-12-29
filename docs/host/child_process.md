@@ -11,7 +11,7 @@ Product tree:
     src/child_process/bindings.mjs    process and event bindings
     src/child_process/bindings.rules.json  handle identity, failure and callback rules
     contract/cases/child_process/            installed programs
-    test/support/echo.mjs                    local child fixture copied by test/support/run.mjs
+    test/platform/echo.mjs                    local child fixture copied by test/support/run.mjs
 
 The private options, native and platform modules are listed in tsonic.json. Use the existing stream and event modules directly. Text and byte result names stand for Node's encoding-dependent result types. The wait operation expresses the task for the exit or failure event.
 

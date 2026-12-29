@@ -13,15 +13,15 @@
   },
   "files": [
     "src",
+    "node-types",
     "tsonic.json"
   ],
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
-    "test": "node test/contract/structure.mjs && node test/contract/scope.mjs && node test/platform/callbacks.mjs && node test/support/run.mjs --platform && node test/platform/streams.mjs && node test/platform/process.mjs && node test/platform/network.mjs && node test/platform/http.mjs && node test/support/run.mjs"
-  },
-  "dependencies": {
-    "@types/node": "25.9.1"
+    "check:native": "node test/architecture/native-files.test.mjs",
+    "prepublishOnly": "node test/architecture/native-files.test.mjs --publish",
+    "test": "node test/architecture/native-files.test.mjs && node test/architecture/structure.mjs && node test/architecture/api/scope.mjs && node test/native/callbacks.mjs && node test/support/run.mjs --platform && node test/native/streams.mjs && node test/native/process.mjs && node test/native/network.mjs && node test/native/http.mjs && node test/support/run.mjs"
   }
 }
